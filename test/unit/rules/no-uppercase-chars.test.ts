@@ -56,4 +56,19 @@ describe('rule no-uppercase-chars', () => {
       }
     `)
   })
+  it('ignores percent-encoded bytes', () => {
+    const res = runRule({ link: '/search?q=caf%C3%A9' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(res.passes).toBe(true)
+    expect(res.warning).toEqual([])
+  })
+  it('ignores the hash fragment', () => {
+    const res = runRule({ link: '/about#Team' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(res.passes).toBe(true)
+    expect(res.warning).toEqual([])
+  })
+  it('keeps percent-encoding and hash when fixing', () => {
+    const res = runRule({ link: '/Caf%C3%A9#Team' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(res.passes).toBe(false)
+    expect(res.fix).toBe('/caf%C3%A9#Team')
+  })
 })
