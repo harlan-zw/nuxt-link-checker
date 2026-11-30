@@ -1,3 +1,6 @@
 <template>
-  <a href="/">Home</a>
+  <div>
+    <a href="/">Home</a>
+    <a href="/50%off">Sale</a>
+  </div>
 </template>

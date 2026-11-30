@@ -30,6 +30,8 @@ describe('build scan', () => {
     // the report lists only links with issues
     expect(links.find((l: any) => l.link === '/demo/')).toBeUndefined()
     expect(links).toContainEqual({ link: '/demo', issues: ['trailing-slash'] })
+    // a malformed percent-encoding cannot be decoded, the link must still be reported, not dropped
+    expect(links).toContainEqual({ link: '/50%off', issues: ['no-error-response'] })
 
     const markdown = await readFile(resolve(rootDir, '.output/link-checker-report.md'), 'utf8')
     expect(markdown).toContain('**Pages checked:** 3')
