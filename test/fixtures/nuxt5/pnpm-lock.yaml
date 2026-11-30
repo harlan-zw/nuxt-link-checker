@@ -173,6 +173,9 @@ importers:
 
   .:
     dependencies:
+      chokidar:
+        specifier: ^5.0.0
+        version: 5.0.0
       nitro:
         specifier: 3.0.260903-beta
         version: 3.0.260903-beta
