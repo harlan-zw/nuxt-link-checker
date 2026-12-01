@@ -467,4 +467,18 @@ describe('html', () => {
       }
     `)
   })
+  it('decodes html entities', async () => {
+    // Vue escapes & < > " ' in attributes and & < > in text when rendering
+    const payload = await extractPayload(`<div id="q&amp;a">
+<a href="/search?tag=a&amp;tag=b" title="Tom &amp; Jerry"></a>
+<a href="/quote?q=&#39;x&#39;&amp;r=&quot;y&quot;">R&amp;D &lt;3</a>
+<a href="#q&amp;a">FAQ</a>
+</div>`)
+    expect(payload.ids).toEqual(['q&a'])
+    expect(payload.links).toEqual([
+      { link: '/search?tag=a&tag=b', role: '', textContent: 'Tom & Jerry' },
+      { link: '/quote?q=\'x\'&r="y"', role: '', textContent: 'R&D <3' },
+      { link: '#q&a', role: '', textContent: 'FAQ' },
+    ])
+  })
 })

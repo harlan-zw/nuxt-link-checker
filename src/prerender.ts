@@ -172,20 +172,20 @@ export async function extractPayload(html: string): Promise<ExtractedPayload> {
     // Extract title
     if (node.type === ELEMENT_NODE && node.name === 'title') {
       if (node.children && node.children.length > 0) {
-        title.push(node.children[0]?.value || '')
+        title.push(decodeHtmlEntities(node.children[0]?.value || ''))
       }
     }
 
     // Extract IDs
     if (node.type === ELEMENT_NODE && node.attributes?.id) {
-      ids.push(node.attributes.id)
+      ids.push(decodeHtmlEntities(node.attributes.id))
     }
 
     // Extract links, including anchors without an href, so no-missing-href can report them
     if (node.type === ELEMENT_NODE && node.name === 'a') {
       links.push({
         role: node.attributes?.role || '',
-        link: node.attributes?.href || '',
+        link: decodeHtmlEntities(node.attributes?.href || ''),
         textContent: getTextContent(node),
       })
     }
@@ -194,18 +194,26 @@ export async function extractPayload(html: string): Promise<ExtractedPayload> {
   return { title: title[0] || '', ids, links } satisfies ExtractedPayload
 }
 
+const HTML_ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': '\'', '&apos;': '\'' }
+const HTML_ENTITY_RE = /&(?:amp|lt|gt|quot|#39|apos);/g
+
+// ultrahtml keeps entities as written, Vue escapes & < > " ' when rendering attributes and text
+function decodeHtmlEntities(text: string): string {
+  return text.replace(HTML_ENTITY_RE, entity => HTML_ENTITIES[entity]!)
+}
+
 // Helper function to get text content from node
 function getTextContent(node: any): string {
   const text: string[] = []
 
   if (typeof node.value === 'string' && node.value) {
-    return node.value
+    return decodeHtmlEntities(node.value)
   }
 
   if (node.attributes?.['aria-label'])
-    return node.attributes['aria-label']
+    return decodeHtmlEntities(node.attributes['aria-label'])
   if (node.attributes?.title)
-    return node.attributes.title
+    return decodeHtmlEntities(node.attributes.title)
 
   // Extract text from children
   if (node.children) {
