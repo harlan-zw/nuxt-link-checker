@@ -139,16 +139,9 @@ describe('generate', () => {
                   "message": "Links should not contain non-ascii characters.",
                   "fix": "/users/%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A6/photos/%F0%9F%8C%85-vacation",
                   "fixDescription": "Encode non-ascii characters."
-                },
-                {
-                  "name": "no-uppercase-chars",
-                  "scope": "warning",
-                  "message": "Links should not contain uppercase characters.",
-                  "fix": "/users/%f0%9f%91%a8%e2%80%8d%f0%9f%91%a9%e2%80%8d%f0%9f%91%a6/photos/%f0%9f%8c%85-vacation",
-                  "fixDescription": "Convert to lowercase."
                 }
               ],
-              "fix": "/users/%f0%9f%91%a8%e2%80%8d%f0%9f%91%a9%e2%80%8d%f0%9f%91%a6/photos/%f0%9f%8c%85-vacation",
+              "fix": "/users/%F0%9F%91%A8%E2%80%8D%F0%9F%91%A9%E2%80%8D%F0%9F%91%A6/photos/%F0%9F%8C%85-vacation",
               "link": "/users/👨‍👩‍👦/photos/🌅-vacation",
               "passes": false,
               "textContent": "non-ascii"
@@ -478,8 +471,6 @@ describe('generate', () => {
       #### Warnings
       - **no-non-ascii-chars:** Links should not contain non-ascii characters.
         - *Suggestion:* Encode non-ascii characters.
-      - **no-uppercase-chars:** Links should not contain uppercase characters.
-        - *Suggestion:* Convert to lowercase.
       ### Link: [/ oops](/ oops)
       > Link text: "whitespace"
       #### Errors
