@@ -255,7 +255,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       nitro.logger.info('Nuxt Link Checker scanned no pages: the build prerendered no HTML pages. Use `nuxt generate` or add routes to `nitro.prerender.routes`. To hide this message, set `linkChecker.runOnBuild: false`.')
     })
     nitro.hooks.hook('prerender:generate', async (ctx) => {
-      const route = decodeURI(ctx.route)
+      const route = safeDecodeURI(ctx.route)
       if (ctx.contents && !ctx.error && ctx.fileName?.endsWith('.html') && !route.endsWith('.html') && pageFilter(route))
         linkMap[route] = await extractPayload(ctx.contents)
 

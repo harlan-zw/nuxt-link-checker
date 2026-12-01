@@ -56,4 +56,24 @@ describe('build scan', () => {
 
     expect(logs.some(line => line.includes('Nuxt Link Checker scanned no pages'))).toBe(true)
   })
+
+  it('handles malformed percent-encoded routes in prerender:generate', async () => {
+    const nuxt = await loadNuxt({
+      rootDir,
+      overrides: {
+        nitro: { preset: 'node-server' },
+      },
+    })
+    let handled = false
+    nuxt.hook('nitro:build:before', async (nitro) => {
+      await nitro.hooks.callHook('prerender:generate', {
+        route: '/50%off',
+        error: { statusCode: 404, statusMessage: 'Not Found' },
+      } as any)
+      handled = true
+    })
+    await buildNuxt(nuxt)
+
+    expect(handled).toBe(true)
+  })
 })
