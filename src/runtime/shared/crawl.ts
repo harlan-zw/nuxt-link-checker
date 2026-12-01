@@ -14,11 +14,21 @@ const responses: Record<string, MaybePromise<LinkResponse>> = {}
 
 const MockSuccessResponse = Promise.resolve({ status: 200, statusText: 'OK', headers: {} })
 
+/** `decodeURI` that returns the input when it holds a malformed escape such as `/50%off`. */
+export function safeDecodeURI(path: string): string {
+  try {
+    return decodeURI(path)
+  }
+  catch {
+    return path
+  }
+}
+
 export async function getLinkResponse({ link, timeout, fetchRemoteUrls, baseURL, fetch, isInStorage }: { link: string, baseURL?: string, timeout?: number, fetchRemoteUrls?: boolean, fetch?: $Fetch, isInStorage: () => boolean }): Promise<LinkResponse | null> {
   // if the link has an anchor on it, do the request without the anchor
   if (link.includes('#') && !link.startsWith('#'))
     link = link.split('#')[0]!
-  link = decodeURI(link)
+  link = safeDecodeURI(link)
   if (link in responses) {
     return responses[link]!
   }

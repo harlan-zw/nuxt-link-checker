@@ -30,6 +30,8 @@ describe('build scan', () => {
     // the report lists only links with issues
     expect(links.find((l: any) => l.link === '/demo/')).toBeUndefined()
     expect(links).toContainEqual({ link: '/demo', issues: ['trailing-slash'] })
+    // a malformed percent-encoding cannot be decoded, the link must still be reported, not dropped
+    expect(links).toContainEqual({ link: '/50%off', issues: ['no-error-response'] })
 
     const markdown = await readFile(resolve(rootDir, '.output/link-checker-report.md'), 'utf8')
     expect(markdown).toContain('**Pages checked:** 3')
@@ -53,5 +55,25 @@ describe('build scan', () => {
     await buildNuxt(nuxt)
 
     expect(logs.some(line => line.includes('Nuxt Link Checker scanned no pages'))).toBe(true)
+  })
+
+  it('handles malformed percent-encoded routes in prerender:generate', async () => {
+    const nuxt = await loadNuxt({
+      rootDir,
+      overrides: {
+        nitro: { preset: 'node-server' },
+      },
+    })
+    let handled = false
+    nuxt.hook('nitro:build:before', async (nitro) => {
+      await nitro.hooks.callHook('prerender:generate', {
+        route: '/50%off',
+        error: { statusCode: 404, statusMessage: 'Not Found' },
+      } as any)
+      handled = true
+    })
+    await buildNuxt(nuxt)
+
+    expect(handled).toBe(true)
   })
 })

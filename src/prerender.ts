@@ -19,7 +19,7 @@ import { createStorage } from 'unstorage'
 import fsDriver from 'unstorage/drivers/fs'
 import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
-import { crawlFetch, getLinkResponse, getResolvedLinkResponses, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
+import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
 import { isRedirectStatus } from './runtime/shared/inspections/util.ts'
 import { createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
@@ -33,15 +33,6 @@ const linkMap: Record<string, ExtractedPayload> = {}
 const META_REFRESH_RE = /<meta[^>]+http-equiv=["']?refresh/i
 const MAX_REDIRECT_HOPS = 20
 const LOCAL_REDIRECT_ORIGIN = 'http://prerender.invalid'
-
-function safeDecodeURI(path: string): string {
-  try {
-    return decodeURI(path)
-  }
-  catch {
-    return path
-  }
-}
 
 function readRedirect(response: LinkResponse): { status: number, location: string } | undefined {
   if (response.redirect)
@@ -272,7 +263,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       nitro.logger.info('Nuxt Link Checker scanned no pages: the build prerendered no HTML pages. Use `nuxt generate` or add routes to `nitro.prerender.routes`. To hide this message, set `linkChecker.runOnBuild: false`.')
     })
     nitro.hooks.hook('prerender:generate', async (ctx) => {
-      const route = decodeURI(ctx.route)
+      const route = safeDecodeURI(ctx.route)
       if (ctx.contents && !ctx.error && ctx.fileName?.endsWith('.html') && !route.endsWith('.html') && pageFilter(route))
         linkMap[route] = await extractPayload(ctx.contents)
 
