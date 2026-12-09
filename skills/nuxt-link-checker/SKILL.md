@@ -101,7 +101,7 @@ export default [
 The rules read `.nuxt/link-checker/routes.json`. Run `nuxt prepare` or `nuxt dev` before `eslint` in CI.
 `valid-sitemap-link` checks nothing until `nuxt dev` merges the `@nuxtjs/sitemap` URLs into that file.
 Pass `{ rootDir }` or `{ routesFile }` as the rule option when ESLint runs from another directory.
-Only literal links that start with `/` are checked. Skip one link with `rel="nofollow"` or an `eslint-disable-next-line` comment.
+Only literal links that start with `/` are checked. Skip one link with an `eslint-disable-next-line` comment. Do not add `rel="nofollow"` to internal links to skip a check.
 
 ## Traps
 
