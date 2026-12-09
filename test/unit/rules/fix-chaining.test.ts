@@ -26,6 +26,10 @@ describe('rule fixes keep the rest of the link', () => {
     expect(inspect({ link, siteConfig }, [RuleAbsoluteSiteUrls()]).fix).toBe(fix)
   })
 
+  it('absolute-site-urls proposes no fix for a fake absolute link', () => {
+    expect(inspect({ link: '//oops', siteConfig }, [RuleAbsoluteSiteUrls()]).fix).toBe('//oops')
+  })
+
   it.each([
     ['/café?x=1#a', '/caf%C3%A9?x=1#a'],
     ['/menu?q=café', '/menu?q=caf%C3%A9'],
