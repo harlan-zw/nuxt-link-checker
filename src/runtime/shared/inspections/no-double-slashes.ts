@@ -1,4 +1,5 @@
 import type { Rule } from '../../types'
+import { stringifyParsedURL } from 'ufo'
 import { defineRule } from './util.ts'
 
 const doubleSlashRe = /^\/{2,}|\/{2,}/g
@@ -24,7 +25,7 @@ export default function RuleNoDoubleSlashes(): Rule {
           name: 'no-double-slashes',
           scope: 'warning',
           message: 'Links should not contain double slashes.',
-          fix: link.replace(url.pathname, url.pathname.replaceAll(doubleSlashRe, '/')),
+          fix: stringifyParsedURL({ ...url, pathname: url.pathname.replaceAll(doubleSlashRe, '/') }),
           fixDescription: 'Remove double slashes.',
         })
       }

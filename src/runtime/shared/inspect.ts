@@ -44,14 +44,17 @@ export function inspect(ctx: Pick<Required<RuleTestContext>, 'link'> & Omit<Part
     return (host || '').replace(/^www\./i, '')
   }
   const siteConfigHost = ctx.siteConfig?.url && parseURL(ctx.siteConfig.url).host
-  const url = parseURL(link)
+  // the original link decides which rules apply, so a fix to another host does not skip the internal-only rules
+  const originalHost = parseURL(link).host
   const validInspections = rules
     .filter(({ id }) => !(ctx.skipInspections || []).includes(id))
   let processing = true
   for (const rule of validInspections) {
+    // parse the current link, so each rule sees the fixes of the rules before it
+    const url = parseURL(link)
     const isFakeAbsolute = link.startsWith('//') && !link.includes('.')
     const hasNonHttpProtocol = hasProtocol(link) && !link.startsWith('http')
-    const isExternalLink = hasNonHttpProtocol || (url.host && foldWww(url.host) !== foldWww(siteConfigHost) && !isFakeAbsolute)
+    const isExternalLink = hasNonHttpProtocol || (originalHost && foldWww(originalHost) !== foldWww(siteConfigHost) && !isFakeAbsolute)
     if (!rule.externalLinks && isExternalLink) {
       continue
     }
