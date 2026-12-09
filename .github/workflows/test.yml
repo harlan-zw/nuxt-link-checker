@@ -22,6 +22,8 @@ jobs:
     with:
       playwright: false
       # A change to these paths alone skips lint, typecheck, build and test at the job level.
+      # Not **/*.md: Markdown under test/fixtures and playground feeds the tests.
       paths-ignore: |
-        **/*.md
+        *.md
         docs/**
+        skills/**/*.md
