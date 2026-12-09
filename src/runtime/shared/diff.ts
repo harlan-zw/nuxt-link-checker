@@ -7,6 +7,8 @@ import MagicString from 'magic-string'
 export const lruFsCache = new Map<string, string>()
 
 const regexEscapeRe = /[-/\\^$*+?.()|[\]{}]/g
+// text before a quoted value that makes it a link destination: href="", :to="'", { to: '' }
+const linkDestinationPrefixRe = /(?<![\w-])(?:to|href)["']?\s*[=:]\s*["']?$/
 
 export function generateLinkSources(s: string, link: string): { start: number, end: number, lineNumber: number, columnNumber: number }[] {
   // escape link for regex
@@ -20,7 +22,10 @@ export function generateLinkSources(s: string, link: string): { start: number, e
   let lineStart = 0
   for (const [i, line] of s.split('\n').entries()) {
     const lineNumber = i + 1
-    for (const match of line.matchAll(VueLinkRegExp)) {
+    const quoted = [...line.matchAll(VueLinkRegExp)]
+    // prefer link destinations, so another attribute with the same value stays as written
+    const destinations = quoted.filter(match => linkDestinationPrefixRe.test(line.slice(0, match.index)))
+    for (const match of destinations.length ? destinations : quoted) {
       // skip the opening quote
       const start = lineStart + match.index + 1
       sources.push({ start, end: start + link.length, lineNumber, columnNumber: match.index - 1 })

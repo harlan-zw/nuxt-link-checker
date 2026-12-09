@@ -20,6 +20,30 @@ describe('generateLinkDiff', () => {
       .toBe('<div>\n<a href="/foo">A</a> <a href=\'/foo\'>B</a>\n</div>')
   })
 
+  it('rewrites only the link attribute when another attribute holds the same value', () => {
+    expect(rewrite('<div>\n<a href="/Foo" data-key="/Foo">A</a>\n</div>'))
+      .toBe('<div>\n<a href="/foo" data-key="/Foo">A</a>\n</div>')
+    expect(rewrite('<a data-key="/Foo" href="/Foo">A</a>'))
+      .toBe('<a data-key="/Foo" href="/foo">A</a>')
+    expect(rewrite('<a data-href="/Foo" href="/Foo">A</a>'))
+      .toBe('<a data-href="/Foo" href="/foo">A</a>')
+  })
+
+  it('rewrites a bound link', () => {
+    expect(rewrite('<NuxtLink :to="\'/Foo\'" data-x="/Foo">A</NuxtLink>'))
+      .toBe('<NuxtLink :to="\'/foo\'" data-x="/Foo">A</NuxtLink>')
+  })
+
+  it('rewrites a link in an object', () => {
+    expect(rewrite('const link = { label: \'x\', to: \'/Foo\' }'))
+      .toBe('const link = { label: \'x\', to: \'/foo\' }')
+  })
+
+  it('rewrites every bare string when a line has no link attribute', () => {
+    expect(rewrite('const links = [\'/Foo\', \'/Foo\']'))
+      .toBe('const links = [\'/foo\', \'/foo\']')
+  })
+
   it('rewrites a Markdown link on the first line', () => {
     expect(rewrite('See [Foo](/Foo) now.')).toBe('See [Foo](/foo) now.')
   })
