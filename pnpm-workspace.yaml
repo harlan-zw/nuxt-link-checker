@@ -85,6 +85,7 @@ onlyBuiltDependencies:
 
 catalog:
   '@antfu/eslint-config': ^9.5.1
+  '@arethetypeswrong/cli': ^0.18.5
   '@harlan-zw/comark-content': ^0.2.2
   '@nuxt/content': ^3.16.2
   '@nuxt/devtools': 4.0.0-beta.7
