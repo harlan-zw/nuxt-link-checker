@@ -71,4 +71,15 @@ describe('rule no-uppercase-chars', () => {
     expect(res.passes).toBe(false)
     expect(res.fix).toBe('/caf%C3%A9#Team')
   })
+  it('ignores the query', () => {
+    // RFC 3986 6.2.2.1: only the scheme and host are case-insensitive
+    const res = runRule({ link: '/search?utm_source=Google' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(res.passes).toBe(true)
+    expect(res.warning).toEqual([])
+  })
+  it('keeps the query and hash when fixing the path', () => {
+    const res = runRule({ link: '/Foo?A=B#Hash' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(res.passes).toBe(false)
+    expect(res.fix).toBe('/foo?A=B#Hash')
+  })
 })
