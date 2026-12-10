@@ -6,7 +6,7 @@ import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
 import { parseURL, withoutBase } from 'ufo'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isNonFetchableLink, lruFsCache } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, lruFsCache } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -116,7 +116,7 @@ export default defineEventHandler(async (e) => {
   return Promise.all(
     tasks.map(async ({ link, paths, textContent }) => {
       // do a quick check for links that are always safe
-      if (isNonFetchableLink(link) || isInternalRoute(link, partialCtx.siteConfig.fileExtensions))
+      if (isInternalRoute(link, partialCtx.siteConfig.fileExtensions))
         return { passes: true }
 
       const response = await getLinkResponse({
