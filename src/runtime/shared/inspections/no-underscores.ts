@@ -1,4 +1,5 @@
 import type { Rule } from '../../types'
+import { stringifyParsedURL } from 'ufo'
 import { defineRule } from './util.ts'
 
 export default function RuleNoUnderscores(): Rule {
@@ -10,7 +11,7 @@ export default function RuleNoUnderscores(): Rule {
           name: 'no-underscores',
           scope: 'warning',
           message: 'Links should not contain underscores.',
-          fix: url.pathname.replaceAll('_', '-'),
+          fix: stringifyParsedURL({ ...url, pathname: url.pathname.replaceAll('_', '-') }),
           fixDescription: 'Replace underscores with dashes.',
         })
       }
