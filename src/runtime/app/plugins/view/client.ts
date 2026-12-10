@@ -11,6 +11,15 @@ import { createFilter } from '../../../shared/sharedUtils'
 import Main from './Main.vue'
 import { linkDb } from './state'
 
+// text content with the alt text of images, as search engines and screen readers read link text
+function linkText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE)
+    return node.textContent || ''
+  if (node instanceof HTMLImageElement)
+    return ` ${node.alt} `
+  return Array.from(node.childNodes, linkText).join('')
+}
+
 function resolvePathsForEl(el: Element): string[] {
   const parents = []
   let parent: HTMLElement | null = el.parentElement
@@ -77,7 +86,7 @@ export async function setupLinkCheckerClient({ nuxt, route }: { nuxt: NuxtApp, r
           queue.push({
             link: link!,
             role: el.getAttribute('role') || '',
-            textContent: (el.textContent || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim(),
+            textContent: (linkText(el).replace(/\s+/g, ' ').trim() || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim(),
             paths,
           })
         })

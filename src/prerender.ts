@@ -203,6 +203,9 @@ function getTextContent(node: any): string {
 
   if (node.attributes?.['aria-label'])
     return decodeHtmlEntities(node.attributes['aria-label'])
+  // search engines and screen readers read the alt text of an image inside a link as link text
+  if (node.name === 'img' && node.attributes?.alt)
+    return decodeHtmlEntities(node.attributes.alt)
   if (node.attributes?.title)
     return decodeHtmlEntities(node.attributes.title)
 

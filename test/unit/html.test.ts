@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest'
 import { extractPayload } from '../../src/prerender'
 
 describe('html', () => {
+  it.each([
+    ['<a href="/"><img src="/logo.png" alt="Home"></a>', 'Home'],
+    ['<a href="/"><span><img src="/logo.png" alt="Home"></span></a>', 'Home'],
+    ['<a href="/"><img src="/icon.png" alt="Nuxt"> SEO</a>', 'Nuxt SEO'],
+    ['<a href="/"><img src="/logo.png" alt=""></a>', ''],
+    ['<a href="/"><img src="/logo.png"></a>', ''],
+  ])('uses image alt text as link text in %s', async (html, textContent) => {
+    const payload = await extractPayload(`<div>${html}</div>`)
+    expect(payload.links.map(l => l.textContent)).toEqual([textContent])
+  })
   it('detects aria-label', async () => {
     const payload = await extractPayload(`<div>
 <a href="/test" aria-label="test"></a>
