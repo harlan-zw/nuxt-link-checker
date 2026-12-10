@@ -130,8 +130,9 @@ export default defineEventHandler(async (e) => {
         // the same page path the rules get, so the fetch and the no-baseless fix agree
         fromPath: partialCtx.fromPath,
         trailingSlash: partialCtx.siteConfig.trailingSlash,
-        isInStorage() {
-          return false
+        // the dev server fetch does not return public directory indexes, so look on disk as the build scan does
+        isInStorage(path) {
+          return partialCtx.isPublicDirectoryIndex(parseURL(path).pathname)
         },
       })
       const result = inspect({
