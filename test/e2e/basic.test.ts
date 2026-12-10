@@ -143,9 +143,10 @@ describe('basic', async () => {
         ids: [],
       },
     })
-    expect(results.map((r: any) => ({ link: r.link, warnings: r.warning.map((w: any) => w.name), fix: r.fix }))).toEqual([
-      { link: '/demo/', warnings: [], fix: '/demo/' },
-      { link: '/demo', warnings: expect.arrayContaining(['trailing-slash']), fix: '/demo/' },
+    expect(results.map((r: any) => ({ link: r.link, errors: r.error.map((e: any) => e.name), warnings: r.warning.map((w: any) => w.name), fix: r.fix }))).toEqual([
+      // the build scan finds the directory index in the public directory, so dev must not report a 404
+      { link: '/demo/', errors: [], warnings: [], fix: '/demo/' },
+      { link: '/demo', errors: [], warnings: expect.arrayContaining(['trailing-slash']), fix: '/demo/' },
     ])
   })
 

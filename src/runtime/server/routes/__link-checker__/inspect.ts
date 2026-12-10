@@ -6,7 +6,7 @@ import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
 import { hasProtocol, parseURL, withoutBase } from 'ufo'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, lruFsCache } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -130,8 +130,9 @@ export default defineEventHandler(async (e) => {
         // the same page path the rules get, so the fetch and the no-baseless fix agree
         fromPath: partialCtx.fromPath,
         trailingSlash: partialCtx.siteConfig.trailingSlash,
-        isInStorage() {
-          return false
+        // the dev server fetch does not return public directory indexes, so look on disk as the build scan does
+        isInStorage(path) {
+          return isLinkToPublicDirectoryIndex(path, partialCtx.isPublicDirectoryIndex)
         },
       })
       const result = inspect({
