@@ -63,7 +63,8 @@ export async function setupLinkCheckerClient({ nuxt, route }: { nuxt: NuxtApp, r
       visibleLinks.clear()
       if (!pageFilter(route.path))
         return
-      lastIds = [...new Set(Array.from(document.querySelectorAll('#__nuxt [id]'), el => el.id))]
+      // read the whole document as the build scan does: #__nuxt itself and teleported elements are link targets too
+      lastIds = [...new Set(Array.from(document.querySelectorAll('[id]'), el => el.id))]
       Array.from(document.querySelectorAll('#__nuxt a'), el => ({ el, link: el.getAttribute('href')! }))
         .forEach(({ el, link: href }) => {
           // queue an anchor without an href as an empty link, as the build scan does, so no-missing-href can report it

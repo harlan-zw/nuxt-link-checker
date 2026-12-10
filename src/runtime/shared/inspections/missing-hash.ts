@@ -3,17 +3,28 @@ import Fuse from 'fuse.js'
 import { fixSlashes } from 'nuxt-site-config/urls'
 import { defineRule } from './util.ts'
 
+// the href holds the fragment percent-encoded, the id attribute holds it as written
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  }
+  catch {
+    return value
+  }
+}
+
 export default function RuleMissingHash(): Rule {
   return defineRule({
     id: 'missing-hash',
     test({ link, report, ids, fromPath }) {
       const [path, hash] = link.split('#')
-      if (!path)
+      if (!link.includes('#') || link.endsWith('#top'))
         return
-      if (!link.includes('#') || link.endsWith('#top') || fixSlashes(false, path) !== fromPath)
+      // a fragment on its own, such as #team, points at the current page
+      if (path && fixSlashes(false, path) !== fromPath)
         return
 
-      if (!hash || ids.includes(hash))
+      if (!hash || ids.includes(hash) || ids.includes(safeDecodeURIComponent(hash)))
         return
 
       const fuse = new Fuse(ids, {

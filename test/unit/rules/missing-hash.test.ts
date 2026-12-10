@@ -1,5 +1,6 @@
 import type { RuleTestContext } from '../../../src/runtime/types'
 import { describe, expect, it } from 'vitest'
+import { inspect } from '../../../src/runtime/shared/inspect'
 import RuleMissingHash from '../../../src/runtime/shared/inspections/missing-hash'
 import { runRule } from './util'
 
@@ -51,5 +52,47 @@ describe('rule missing-hash', () => {
         "warning": [],
       }
     `)
+  })
+
+  it('checks same-page fragment links', () => {
+    const ctx = {
+      link: '#tem',
+      ids: ['foo', 'team'],
+      fromPath: '/about',
+    } as RuleTestContext
+
+    const result = runRule(ctx, RuleMissingHash())
+    expect(result.error).toEqual([
+      {
+        fix: '#team',
+        fixDescription: 'Did you mean #team?',
+        message: 'No element with id "tem" found.',
+        name: 'missing-hash',
+        scope: 'error',
+      },
+    ])
+  })
+
+  it.each(['#team', '#top', '#', '#caf%C3%A9', '/about#caf%C3%A9'])('passes the same-page fragment link %s', (link) => {
+    const ctx = {
+      link,
+      ids: ['team', 'café'],
+      fromPath: '/about',
+    } as RuleTestContext
+
+    expect(runRule(ctx, RuleMissingHash()).passes).toBe(true)
+  })
+
+  it.each([true, false])('reports only missing-hash for same-page fragments with all rules, trailingSlash %s', (trailingSlash) => {
+    const ctx = {
+      ids: ['team'],
+      fromPath: '/about',
+      siteConfig: { url: 'https://example.com', trailingSlash },
+      response: null,
+    }
+    expect(inspect({ ...ctx, link: '#team' })).toMatchObject({ passes: true, error: [], warning: [] })
+    const missing = inspect({ ...ctx, link: '#tem' })
+    expect(missing.warning).toEqual([])
+    expect(missing.error!.map(e => e.name)).toEqual(['missing-hash'])
   })
 })

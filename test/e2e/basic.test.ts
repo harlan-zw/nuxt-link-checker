@@ -149,6 +149,21 @@ describe('basic', async () => {
     ])
   })
 
+  it('endpoint inspect same-page fragment link', async () => {
+    const results = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: ['#team', '#tem'].map(link => ({ paths: [], link, textContent: 'Team' })),
+        ids: ['team'],
+        path: '/about',
+      },
+    })
+    expect(results.map((r: any) => ({ passes: r.passes, errors: r.error?.map((e: any) => e.name) }))).toEqual([
+      { passes: true, errors: [] },
+      { passes: false, errors: ['missing-hash'] },
+    ])
+  })
+
   it('endpoint inspect multi', async () => {
     const singleInspect = await $fetch('/__link-checker__/inspect', {
       method: 'POST',
