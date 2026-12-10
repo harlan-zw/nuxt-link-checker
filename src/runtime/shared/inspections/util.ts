@@ -25,22 +25,44 @@ export function isNonFetchableLink(link: string): boolean {
     || trimmedLink.startsWith('#')
 }
 
-// only the path, search and hash of the result are read
-const PAGE_ORIGIN = 'http://link-checker.invalid'
+// RFC 3986 §5.2.4, on a path that starts with a slash
+function removeDotSegments(path: string): string {
+  const segments = path.split('/')
+  const output: string[] = []
+  for (const [i, segment] of segments.entries()) {
+    const isLast = i === segments.length - 1
+    if (segment === '.' || segment === '..') {
+      // keep the leading empty segment, so the path stays root relative
+      if (segment === '..' && output.length > 1)
+        output.pop()
+      if (isLast)
+        output.push('')
+      continue
+    }
+    output.push(segment)
+  }
+  return output.join('/')
+}
 
 /**
  * Resolve a document-relative link, such as `foo` or `../foo`, to a root-relative path.
  *
  * A browser resolves the link against the page URL, so the page's trailing slash decides the directory:
  * `foo` on `/blog/post` is `/blog/foo`, and on `/blog/post/` it is `/blog/post/foo`.
- * Other links are returned unchanged.
+ * The link keeps its characters as written. Other links are returned unchanged.
  */
 export function resolveDocumentRelativeLink(link: string, fromPath: string, trailingSlash?: boolean): string {
   if (!link || link.startsWith('/') || link.startsWith('#') || hasProtocol(link) || isNonFetchableLink(link))
     return link
-  const pageUrl = new URL(fixSlashes(Boolean(trailingSlash), fromPath || '/'), PAGE_ORIGIN)
-  const url = new URL(link, pageUrl)
-  return `${url.pathname}${url.search}${url.hash}`
+  const pagePath = fixSlashes(Boolean(trailingSlash), fromPath || '/')
+  const suffixStart = link.search(/[?#]/)
+  const path = suffixStart === -1 ? link : link.slice(0, suffixStart)
+  const suffix = suffixStart === -1 ? '' : link.slice(suffixStart)
+  // a query on its own keeps the page path
+  if (!path)
+    return `${pagePath}${suffix}`
+  const directory = pagePath.slice(0, pagePath.lastIndexOf('/') + 1)
+  return `${removeDotSegments(`${directory}${path}`)}${suffix}`
 }
 
 // 300 and 304 are 3xx statuses, but they do not redirect the client

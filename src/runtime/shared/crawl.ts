@@ -1,6 +1,6 @@
 import type { $Fetch } from 'ofetch'
 import { $fetch } from 'ofetch'
-import { isNonFetchableLink, isRedirectStatus } from './inspections/util.ts'
+import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink } from './inspections/util.ts'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -24,7 +24,24 @@ export function safeDecodeURI(path: string): string {
   }
 }
 
-export async function getLinkResponse({ link, timeout, fetchRemoteUrls, baseURL, fetch, isInStorage }: { link: string, baseURL?: string, timeout?: number, fetchRemoteUrls?: boolean, fetch?: $Fetch, isInStorage: () => boolean }): Promise<LinkResponse | null> {
+export interface GetLinkResponseOptions {
+  link: string
+  /** The path of the page the link is on. A document-relative link, such as `foo`, is fetched relative to it. */
+  fromPath?: string
+  /** Whether the page URL ends with a slash, which decides the directory a document-relative link resolves against. */
+  trailingSlash?: boolean
+  baseURL?: string
+  timeout?: number
+  fetchRemoteUrls?: boolean
+  fetch?: $Fetch
+  /** Whether the public directory holds the resolved path. */
+  isInStorage: (path: string) => boolean
+}
+
+export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
+  // a browser resolves a document-relative link against the page URL, not the site root
+  if (fromPath !== undefined)
+    link = resolveDocumentRelativeLink(link, fromPath, trailingSlash)
   // if the link has an anchor on it, do the request without the anchor
   if (link.includes('#') && !link.startsWith('#'))
     link = link.split('#')[0]!
@@ -35,7 +52,7 @@ export async function getLinkResponse({ link, timeout, fetchRemoteUrls, baseURL,
   if (isNonFetchableLink(link)) {
     return null
   }
-  if (isInStorage()) {
+  if (isInStorage(link)) {
     responses[link] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
     return responses[link]!
   }

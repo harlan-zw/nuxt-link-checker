@@ -21,7 +21,7 @@ import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
-import { isRedirectStatus, resolveDocumentRelativeLink } from './runtime/shared/inspections/util.ts'
+import { isRedirectStatus } from './runtime/shared/inspections/util.ts'
 import { createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
@@ -464,19 +464,19 @@ async function processRouteLinks(
         return
       }
 
-      // fetch a document-relative link from the page it is on, as a browser does, not from the site root
-      const target = resolveDocumentRelativeLink(link, route, siteConfig.trailingSlash)
       // an anchor without an href has nothing to fetch; the rules still run so no-missing-href can report it
       const response = !link
         ? null
         : await getLinkResponse({
-            link: target,
+            link,
+            fromPath: route,
+            trailingSlash: siteConfig.trailingSlash,
             baseURL: siteConfig.url,
             fetch: context.fetch,
             timeout: config.fetchTimeout,
             fetchRemoteUrls: config.fetchRemoteUrls,
-            isInStorage() {
-              return existsSync(resolve(publicDir, withoutLeadingSlash(target)))
+            isInStorage(path) {
+              return existsSync(resolve(publicDir, withoutLeadingSlash(path)))
             },
           })
 

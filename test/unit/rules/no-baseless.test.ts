@@ -50,7 +50,9 @@ describe('rule no-baseless fix resolves against the page URL', () => {
     ['../foo', '/foo'],
     ['foo?page=2#top', '/blog/foo?page=2#top'],
     ['?page=2', '/blog/post?page=2'],
-    ['café', '/blog/caf%C3%A9'],
+    ['café', '/blog/café'],
+    ['./', '/blog/'],
+    ['..', '/'],
   ])('trailingSlash false: %s on /blog/post fixes to %s', (link, expected) => {
     expect(fix(link, '/blog/post', false)).toBe(expected)
   })
