@@ -1,4 +1,6 @@
 import type { Rule } from '../../types'
+import { fixSlashes } from 'nuxt-site-config/urls'
+import { hasProtocol } from 'ufo'
 
 const FILE_EXTENSION_RE = /\.([0-9a-z]+)$/i
 
@@ -21,6 +23,52 @@ export function isNonFetchableLink(link: string): boolean {
   return trimmedLink.startsWith('javascript:') || trimmedLink.startsWith('blob:') || trimmedLink.startsWith('data:') || trimmedLink.startsWith('mailto:')
     || trimmedLink.startsWith('tel:') || trimmedLink.startsWith('vbscript:')
     || trimmedLink.startsWith('#')
+}
+
+// RFC 3986 §5.2.4, on a path that starts with a slash
+function removeDotSegments(path: string): string {
+  const segments = path.split('/')
+  const output: string[] = []
+  for (const [i, segment] of segments.entries()) {
+    const isLast = i === segments.length - 1
+    if (segment === '.' || segment === '..') {
+      // keep the leading empty segment, so the path stays root relative
+      if (segment === '..' && output.length > 1)
+        output.pop()
+      if (isLast)
+        output.push('')
+      continue
+    }
+    output.push(segment)
+  }
+  return output.join('/')
+}
+
+/**
+ * Resolve a document-relative link, such as `foo` or `../foo`, to a root-relative path.
+ *
+ * A browser resolves the link against the page URL, so the page's trailing slash decides the directory:
+ * `foo` on `/blog/post` is `/blog/foo`, and on `/blog/post/` it is `/blog/post/foo`.
+ * A page path that ends with a slash keeps it, other page paths follow `trailingSlash`.
+ * The link keeps its characters as written. Other links are returned unchanged.
+ */
+export function resolveDocumentRelativeLink(link: string, fromPath: string, trailingSlash?: boolean): string {
+  // a browser ignores whitespace around an href
+  const trimmed = link.trim()
+  if (!trimmed || trimmed.startsWith('/') || trimmed.startsWith('#') || hasProtocol(trimmed) || isNonFetchableLink(trimmed))
+    return link
+  const page = fromPath || '/'
+  const pagePath = page.endsWith('/') ? page : fixSlashes(Boolean(trailingSlash), page)
+  const suffixStart = trimmed.search(/[?#]/)
+  const path = suffixStart === -1 ? trimmed : trimmed.slice(0, suffixStart)
+  const suffix = suffixStart === -1 ? '' : trimmed.slice(suffixStart)
+  // a query on its own keeps the page path
+  if (!path)
+    return `${pagePath}${suffix}`
+  const directory = pagePath.slice(0, pagePath.lastIndexOf('/') + 1)
+  // a path that starts with // would name another host, and escape the public directory in the storage check
+  const resolved = removeDotSegments(`${directory}${path}`).replace(/^\/{2,}/, '/')
+  return `${resolved}${suffix}`
 }
 
 // 300 and 304 are 3xx statuses, but they do not redirect the client

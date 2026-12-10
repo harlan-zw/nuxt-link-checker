@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:http'
 import { $fetch } from 'ofetch'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { crawlFetch } from '../../src/runtime/shared/crawl'
+import { crawlFetch, getLinkResponse } from '../../src/runtime/shared/crawl'
 import { inspect } from '../../src/runtime/shared/inspect'
 import RuleNoErrorResponse from '../../src/runtime/shared/inspections/no-error-response'
 import RuleRedirects from '../../src/runtime/shared/redirects'
@@ -111,5 +111,25 @@ describe('crawlFetch on a redirect', () => {
     const result = inspect({ link: '/moved-to-missing', response }, [RuleNoErrorResponse(), RuleRedirects()])
     expect(result.error!.map(e => e.message)).toEqual(['Should not respond with status code 404 (Not Found).'])
     expect(result.warning!.map(w => ({ name: w.name, fix: w.fix }))).toEqual([{ name: 'redirects', fix: undefined }])
+  })
+})
+
+describe('getLinkResponse on a document-relative link', () => {
+  async function resolvedPath(link: string, fromPath: string, trailingSlash?: boolean) {
+    const paths: string[] = []
+    await getLinkResponse({ link, fromPath, trailingSlash, baseURL, isInStorage: (path) => {
+      paths.push(path)
+      return true
+    } })
+    return paths
+  }
+
+  it('resolves the link against the page, not the site root', async () => {
+    expect(await resolvedPath('sibling', '/blog/post')).toEqual(['/blog/sibling'])
+    expect(await resolvedPath('../parent', '/blog/post')).toEqual(['/parent'])
+  })
+
+  it('resolves against the directory of a page with a trailing slash', async () => {
+    expect(await resolvedPath('child', '/docs/intro', true)).toEqual(['/docs/intro/child'])
   })
 })

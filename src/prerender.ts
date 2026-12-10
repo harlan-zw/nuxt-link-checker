@@ -469,12 +469,14 @@ async function processRouteLinks(
         ? null
         : await getLinkResponse({
             link,
+            fromPath: route,
+            trailingSlash: siteConfig.trailingSlash,
             baseURL: siteConfig.url,
             fetch: context.fetch,
             timeout: config.fetchTimeout,
             fetchRemoteUrls: config.fetchRemoteUrls,
-            isInStorage() {
-              return existsSync(resolve(publicDir, withoutLeadingSlash(link)))
+            isInStorage(path) {
+              return existsSync(resolve(publicDir, withoutLeadingSlash(path)))
             },
           })
 

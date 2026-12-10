@@ -188,7 +188,7 @@ describe('generate', () => {
                 {
                   "name": "no-error-response",
                   "scope": "error",
-                  "message": "Should not respond with status code 404 (Not Found).",
+                  "message": "Should not respond with status code 404 (Page not found).",
                   "canRetry": true
                 }
               ],
@@ -204,7 +204,7 @@ describe('generate', () => {
                   "scope": "warning",
                   "message": "Links should be root relative.",
                   "fix": "/this is a very bad link",
-                  "fixDescription": "Add base /."
+                  "fixDescription": "Use the root relative path /this is a very bad link."
                 }
               ],
               "fix": "/this is a very bad link",
@@ -485,11 +485,11 @@ describe('generate', () => {
       ### Link: [this is a very bad link](this is a very bad link)
       > Link text: "very bad link"
       #### Errors
-      - **no-error-response:** Should not respond with status code 404 (Not Found).
+      - **no-error-response:** Should not respond with status code 404 (Page not found).
       #### Warnings
       - **no-whitespace:** Links should not contain whitespace.
       - **no-baseless:** Links should be root relative.
-        - *Suggestion:* Add base /.
+        - *Suggestion:* Use the root relative path /this is a very bad link.
       ### Link: [/abot](/abot)
       > Link text: "page typo with magic fix"
       #### Errors

@@ -9,7 +9,7 @@ describe('prerender relative links', () => {
     const requests: { method?: string, url?: string }[] = []
     const server = createServer((request, response) => {
       requests.push({ method: request.method, url: request.url })
-      response.statusCode = request.url === '/live-only' ? 200 : 404
+      response.statusCode = request.url === '/live-only' || request.url === '/blog/live-sibling' ? 200 : 404
       response.end()
     })
     await new Promise<void>((resolve, reject) => {
@@ -39,7 +39,13 @@ describe('prerender relative links', () => {
       'utf8',
     ))
 
-    expect(report).toEqual([])
+    expect(report.find((r: { route: string }) => r.route === '/')).toBeUndefined()
     expect(requests).toContainEqual({ method: 'HEAD', url: '/live-only' })
+
+    // a document-relative link on /blog/post points at /blog/live-sibling, not /live-sibling
+    expect(requests).toContainEqual({ method: 'HEAD', url: '/blog/live-sibling' })
+    expect(requests).not.toContainEqual({ method: 'HEAD', url: '/live-sibling' })
+    const errors = report.flatMap((r: { reports: { error?: unknown[] }[] }) => r.reports.flatMap(link => link.error || []))
+    expect(errors).toEqual([])
   })
 })

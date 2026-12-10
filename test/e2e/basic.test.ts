@@ -228,4 +228,33 @@ describe('basic', async () => {
       ]
     `)
   })
+
+  it('endpoint inspect document-relative link', async () => {
+    // on /about, moved-permanently points at /moved-permanently, which redirects to the home page
+    const [result] = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: [{ paths: [], link: 'moved-permanently', textContent: 'Moved page' }],
+        ids: [],
+        path: '/about',
+      },
+    })
+    expect(result.error).toEqual([])
+    expect(result.warning.map((w: any) => w.name)).toEqual(['no-baseless', 'redirects'])
+
+    // the fetch and the fix resolve against the same page URL, whatever slash the browser path has
+    const [slashed] = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: [{ paths: [], link: 'moved-permanently', textContent: 'Moved page' }],
+        ids: [],
+        path: '/about/',
+      },
+    })
+    expect(slashed.error).toEqual([])
+    expect(slashed.warning.map((w: any) => ({ name: w.name, fix: w.fix }))).toEqual([
+      { name: 'no-baseless', fix: '/moved-permanently' },
+      { name: 'redirects', fix: '/' },
+    ])
+  })
 })
