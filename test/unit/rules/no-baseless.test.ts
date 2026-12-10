@@ -67,6 +67,19 @@ describe('rule no-baseless fix resolves against the page URL', () => {
     expect(fix(link, '/blog/post', true)).toBe(expected)
   })
 
+  it('keeps the trailing slash the page path already has', () => {
+    expect(fix('foo', '/blog/post/', false)).toBe('/blog/post/foo')
+  })
+
+  it('stays on the site when dot segments leave an empty segment', () => {
+    // a browser keeps //evil.com/x as a path on the same host, a root relative link must not start with //
+    expect(fix('..//evil.com/x', '/', false)).toBe('/evil.com/x')
+  })
+
+  it('ignores whitespace around the link, as a browser does', () => {
+    expect(fix(' foo ', '/blog/post', false)).toBe('/blog/foo')
+  })
+
   it('resolves against the root page', () => {
     expect(fix('foo', '/', false)).toBe('/foo')
     expect(fix('foo', '/', true)).toBe('/foo')

@@ -49,20 +49,26 @@ function removeDotSegments(path: string): string {
  *
  * A browser resolves the link against the page URL, so the page's trailing slash decides the directory:
  * `foo` on `/blog/post` is `/blog/foo`, and on `/blog/post/` it is `/blog/post/foo`.
+ * A page path that ends with a slash keeps it, other page paths follow `trailingSlash`.
  * The link keeps its characters as written. Other links are returned unchanged.
  */
 export function resolveDocumentRelativeLink(link: string, fromPath: string, trailingSlash?: boolean): string {
-  if (!link || link.startsWith('/') || link.startsWith('#') || hasProtocol(link) || isNonFetchableLink(link))
+  // a browser ignores whitespace around an href
+  const trimmed = link.trim()
+  if (!trimmed || trimmed.startsWith('/') || trimmed.startsWith('#') || hasProtocol(trimmed) || isNonFetchableLink(trimmed))
     return link
-  const pagePath = fixSlashes(Boolean(trailingSlash), fromPath || '/')
-  const suffixStart = link.search(/[?#]/)
-  const path = suffixStart === -1 ? link : link.slice(0, suffixStart)
-  const suffix = suffixStart === -1 ? '' : link.slice(suffixStart)
+  const page = fromPath || '/'
+  const pagePath = page.endsWith('/') ? page : fixSlashes(Boolean(trailingSlash), page)
+  const suffixStart = trimmed.search(/[?#]/)
+  const path = suffixStart === -1 ? trimmed : trimmed.slice(0, suffixStart)
+  const suffix = suffixStart === -1 ? '' : trimmed.slice(suffixStart)
   // a query on its own keeps the page path
   if (!path)
     return `${pagePath}${suffix}`
   const directory = pagePath.slice(0, pagePath.lastIndexOf('/') + 1)
-  return `${removeDotSegments(`${directory}${path}`)}${suffix}`
+  // a path that starts with // would name another host, and escape the public directory in the storage check
+  const resolved = removeDotSegments(`${directory}${path}`).replace(/^\/{2,}/, '/')
+  return `${resolved}${suffix}`
 }
 
 // 300 and 304 are 3xx statuses, but they do not redirect the client

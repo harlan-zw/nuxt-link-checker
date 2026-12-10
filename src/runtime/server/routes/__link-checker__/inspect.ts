@@ -124,7 +124,8 @@ export default defineEventHandler(async (e) => {
         timeout: runtimeConfig.fetchTimeout,
         fetchRemoteUrls: runtimeConfig.fetchRemoteUrls,
         fetch: localFetch,
-        fromPath: partialCtx.fromPath,
+        // the page path as the browser shows it, so a trailing slash it has decides the directory
+        fromPath: path ?? '/',
         trailingSlash: partialCtx.siteConfig.trailingSlash,
         isInStorage() {
           return false
