@@ -83,6 +83,31 @@ describe('rule missing-hash', () => {
     expect(runRule(ctx, RuleMissingHash()).passes).toBe(true)
   })
 
+  // the build scan passes the prerendered route, which ends with a slash on a trailing slash site
+  it.each([
+    ['/about/#tem', '/about/'],
+    ['/about#tem', '/about/'],
+    ['/about/#tem', '/about'],
+  ])('checks the same-page link %s on the page %s', (link, fromPath) => {
+    const ctx = {
+      link,
+      ids: ['foo', 'team'],
+      fromPath,
+    } as RuleTestContext
+
+    expect(runRule(ctx, RuleMissingHash()).error.map(e => e.name)).toEqual(['missing-hash'])
+  })
+
+  it('skips a fragment link to another page when the page path ends with a slash', () => {
+    const ctx = {
+      link: '/team/#tem',
+      ids: ['foo'],
+      fromPath: '/about/',
+    } as RuleTestContext
+
+    expect(runRule(ctx, RuleMissingHash()).passes).toBe(true)
+  })
+
   it.each([true, false])('reports only missing-hash for same-page fragments with all rules, trailingSlash %s', (trailingSlash) => {
     const ctx = {
       ids: ['team'],
