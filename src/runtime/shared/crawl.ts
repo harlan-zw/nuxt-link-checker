@@ -32,7 +32,8 @@ export async function getLinkResponse({ link, timeout, fetchRemoteUrls, baseURL,
   if (link in responses) {
     return responses[link]!
   }
-  if (isNonFetchableLink(link)) {
+  // an anchor without an href has nothing to fetch
+  if (!link || isNonFetchableLink(link)) {
     return null
   }
   if (isInStorage()) {

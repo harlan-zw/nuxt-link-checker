@@ -4,9 +4,9 @@ import { fixSlashes } from 'nuxt-site-config/urls'
 import { createError, defineEventHandler, readBody, serverFetch, useRuntimeConfig } from 'nuxt/server'
 import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
-import { parseURL, withoutBase } from 'ufo'
+import { hasProtocol, parseURL, withoutBase } from 'ufo'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isNonFetchableLink, lruFsCache } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, lruFsCache } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -41,6 +41,9 @@ function mergeOnKey<T, K extends keyof T>(arr: T[], key: K): T[] {
 function isInternalRoute(path: string, fileExtensions: unknown): boolean {
   if (path.startsWith('/__') || path.startsWith('@'))
     return true
+  // a link with a scheme or host, such as https://nuxt.com or javascript:history.back(), is never a dev asset
+  if (hasProtocol(path, { acceptRelative: true }))
+    return false
 
   const lastSegment = path.split('/').pop() || path
   return lastSegment.includes('.') && !hasConfiguredFileExtension(parseURL(path).pathname, fileExtensions)
@@ -116,7 +119,7 @@ export default defineEventHandler(async (e) => {
   return Promise.all(
     tasks.map(async ({ link, paths, textContent }) => {
       // do a quick check for links that are always safe
-      if (isNonFetchableLink(link) || isInternalRoute(link, partialCtx.siteConfig.fileExtensions))
+      if (isInternalRoute(link, partialCtx.siteConfig.fileExtensions))
         return { passes: true }
 
       const response = await getLinkResponse({
@@ -143,7 +146,8 @@ export default defineEventHandler(async (e) => {
           return filepath
         }),
       ].filter(Boolean) as string[]
-      if (!result.passes) {
+      // an empty link matches every empty string in the file, so it has no source to show
+      if (!result.passes && link) {
         result.sources = (await Promise.all(filePaths.map(async filepath => await generateFileLinkPreviews(filepath, link))))
           .filter(s => s.previews.length)
         result.diff = (await Promise.all((result.sources || []).map(async ({ filepath }) => generateFileLinkDiff(filepath, link, result.fix!))))
