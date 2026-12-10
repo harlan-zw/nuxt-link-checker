@@ -8,10 +8,9 @@
 
 Nuxt Link Checker is a collection of SEO focused link inspections for your Nuxt app.
 
-By keeping your links in check, you can ensure that your site is discoverable and accessible to [search engine crawlers](https://nuxtseo.com/learn/controlling-crawlers) and your users.
+By keeping your links in check, you can ensure that your site is discoverable and accessible to [search engine crawlers](https://nuxtseo.com/learn-seo/nuxt/controlling-crawlers) and your users.
 
-New to SEO? Check out the [Controlling Web Crawlers](https://nuxtseo.com/learn-seo/nuxt/controlling-crawlers) guide to learn more about why you might
-need this module.
+New to SEO? Read the [Controlling Web Crawlers](https://nuxtseo.com/learn-seo/nuxt/controlling-crawlers) guide to learn why you might need this module.
 
 <p align="center">
 <table>
@@ -29,11 +28,11 @@ need this module.
 - ✨ See live inspections right in your Nuxt App
 - 🧙 Magically fix them in Nuxt Dev Tools
 - 🚩 Generate reports on build (HTML, Markdown, JSON)
-- 🪝 [ESLint plugin](https://nuxtseo.com/link-checker/guides/eslint) for instant feedback in your IDE
+- 🪝 [ESLint plugin](https://nuxtseo.com/docs/link-checker/guides/eslint) for instant feedback in your IDE
 
 ## Installation
 
-Install `nuxt-link-checker` dependency to your project:
+Add the `nuxt-link-checker` module to your project:
 
 ```bash
 npx nuxt module add link-checker
@@ -46,7 +45,7 @@ npx nuxt module add link-checker
 
 ## Documentation
 
-[📖 Read the full documentation](https://nuxtseo.com/link-checker/getting-started/installation) for more information.
+[📖 Read the full documentation](https://nuxtseo.com/docs/link-checker/getting-started/installation) for more information.
 
 ## Sponsors
 
