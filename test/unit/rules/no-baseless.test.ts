@@ -32,6 +32,13 @@ describe('rule no-baseless', () => {
   })
 })
 
+describe('rule no-baseless on an anchor without an href', () => {
+  it('leaves it to no-missing-href', () => {
+    const ctx = { link: '', role: 'button', fromPath: '/about' } as RuleTestContext
+    expect(runRule(ctx, RuleNoDocumentRelative()).passes).toBe(true)
+  })
+})
+
 describe('rule no-baseless fix resolves against the page URL', () => {
   function fix(link: string, fromPath: string, trailingSlash: boolean) {
     const ctx = {

@@ -5,7 +5,8 @@ export default function RuleNoDocumentRelative(): Rule {
   return defineRule({
     id: 'no-baseless', // TODO rename to no-document-relative
     test({ link, fromPath, siteConfig, report }) {
-      if (link.startsWith('#') || link.startsWith('/') || link.startsWith('http') || isNonFetchableLink(link))
+      // an anchor without an href is for no-missing-href
+      if (!link.trim() || link.startsWith('#') || link.startsWith('/') || link.startsWith('http') || isNonFetchableLink(link))
         return
 
       const fix = resolveDocumentRelativeLink(link, fromPath, siteConfig?.trailingSlash)
