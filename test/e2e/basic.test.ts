@@ -327,4 +327,21 @@ describe('basic', async () => {
     expect(result.sources.map((s: any) => s.filepath)).toEqual([VueTemplateSingle])
     expect(result.diff.map((d: any) => d.filepath)).toEqual([VueTemplateSingle])
   })
+
+  it('endpoint inspect does not read project files outside the app sources', async () => {
+    // nuxt.config.ts holds the quoted module name, which inspects as a broken relative link
+    const [result] = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: [{
+          paths: ['nuxt.config.ts', resolve('../fixtures/basic/nuxt.config.ts'), 'server/middleware/moved.ts'],
+          link: 'nuxt-link-checker',
+          textContent: 'Link checker',
+        }],
+        ids: [],
+      },
+    })
+    expect(result.passes).toBe(false)
+    expect(result.sources).toEqual([])
+  })
 })

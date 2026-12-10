@@ -5,8 +5,10 @@ import { createError, defineEventHandler, readBody, serverFetch, useRuntimeConfi
 import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
 import { hasProtocol, parseURL, withoutBase } from 'ufo'
+// @ts-expect-error untyped
+import sourceFiles from '#nuxt-link-checker/source-files.mjs'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveProjectFilePaths } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveSourceFilePaths } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -147,11 +149,11 @@ export default defineEventHandler(async (e) => {
       if (!result.passes && link) {
         // the server knows the source file of the page, so trust it first
         const pageFile = links.find(l => l.file && l.link === path)?.file
-        // the client sends paths in the request body, so read only the project source files
-        const clientFilePaths = await resolveProjectFilePaths(runtimeConfig.rootDir, paths.map((p) => {
+        // the client sends paths in the request body, so read only the app source files that the server knows
+        const clientFilePaths = resolveSourceFilePaths(runtimeConfig.rootDir, paths.map((p) => {
           const [filepath] = p.split(':')
           return filepath || ''
-        }))
+        }), sourceFiles)
         const filePaths = [...new Set([
           ...(pageFile ? [resolve(runtimeConfig.rootDir, pageFile)] : []),
           ...clientFilePaths,

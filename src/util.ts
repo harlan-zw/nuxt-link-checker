@@ -25,6 +25,13 @@ export function convertNuxtPagesToPaths(pages: NuxtPage[], options?: { keepDynam
     }))
 }
 
+/**
+ * The source file of each page, nested pages included.
+ */
+export function collectPageFiles(pages: NuxtPage[]): string[] {
+  return pages.flatMap(page => [...(page.file ? [page.file] : []), ...collectPageFiles(page.children || [])])
+}
+
 export function resolveViteWebSocket(nuxt: Nuxt = useNuxt()): Promise<WebSocketServer> {
   return new Promise<WebSocketServer>((_resolve) => {
     nuxt.hooks.hook('vite:serverCreated', (viteServer) => {
