@@ -18,7 +18,7 @@ import { setupDevToolsUI } from './devtools.ts'
 import { prerender } from './prerender.ts'
 import { crawlFetch } from './runtime/shared/crawl.ts'
 import { serializeFilters } from './runtime/shared/sharedUtils.ts'
-import { convertNuxtPagesToPaths, findRemovedOptions } from './util.ts'
+import { collectPageFiles, convertNuxtPagesToPaths, findRemovedOptions } from './util.ts'
 
 export interface ModuleOptions {
   /**
@@ -246,6 +246,22 @@ export default defineNuxtModule<ModuleOptions>({
       addServerTemplate({
         filename: '#nuxt-link-checker-sitemap/pages.mjs',
         getContents: async () => `export default ${JSON.stringify(convertNuxtPagesToPaths(pages, { locales: i18nLocales }), null, 2)}`,
+      })
+      // the app source files that DevTools may show link previews from, the inspect route reads no other client paths
+      const componentFiles = new Set<string>()
+      const appFiles = new Set<string>()
+      nuxt.hooks.hook('components:extend', (components) => {
+        componentFiles.clear()
+        components.forEach(component => componentFiles.add(component.filePath))
+      })
+      nuxt.hooks.hook('app:resolve', (app) => {
+        appFiles.clear()
+        ;[app.mainComponent, app.rootComponent, app.errorComponent, ...Object.values(app.layouts).map(layout => layout.file)]
+          .forEach(file => file && appFiles.add(file))
+      })
+      addServerTemplate({
+        filename: '#nuxt-link-checker/source-files.mjs',
+        getContents: async () => `export default ${JSON.stringify([...new Set([...componentFiles, ...appFiles, ...collectPageFiles(pages)])])}`,
       })
       nuxt.options.nitro.alias = nuxt.options.nitro.alias || {}
       const contentProvider = await resolveContentProvider(nuxt)

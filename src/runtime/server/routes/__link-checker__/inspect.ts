@@ -5,8 +5,10 @@ import { createError, defineEventHandler, readBody, serverFetch, useRuntimeConfi
 import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
 import { hasProtocol, parseURL, withoutBase } from 'ufo'
+// @ts-expect-error untyped
+import sourceFiles from '#nuxt-link-checker/source-files.mjs'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveSourceFilePaths } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -143,15 +145,19 @@ export default defineEventHandler(async (e) => {
         response,
         skipInspections: runtimeConfig.skipInspections,
       })
-      const filePaths = [
-        resolve(runtimeConfig.rootDir, links.find(l => l.file && l.link === path)?.file || ''),
-        ...paths.map((p) => {
-          const [filepath] = p.split(':')
-          return filepath
-        }),
-      ].filter(Boolean) as string[]
       // an empty link matches every empty string in the file, so it has no source to show
       if (!result.passes && link) {
+        // the server knows the source file of the page, so trust it first
+        const pageFile = links.find(l => l.file && l.link === path)?.file
+        // the client sends paths in the request body, so read only the app source files that the server knows
+        const clientFilePaths = resolveSourceFilePaths(runtimeConfig.rootDir, paths.map((p) => {
+          const [filepath] = p.split(':')
+          return filepath || ''
+        }), sourceFiles)
+        const filePaths = [...new Set([
+          ...(pageFile ? [resolve(runtimeConfig.rootDir, pageFile)] : []),
+          ...clientFilePaths,
+        ])]
         result.sources = (await Promise.all(filePaths.map(async filepath => await generateFileLinkPreviews(filepath, link))))
           .filter(s => s.previews.length)
         result.diff = (await Promise.all((result.sources || []).map(async ({ filepath }) => generateFileLinkDiff(filepath, link, result.fix!))))

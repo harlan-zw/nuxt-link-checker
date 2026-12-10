@@ -1,5 +1,8 @@
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { createResolver } from '@nuxt/kit'
 import { $fetch, setup } from '@nuxt/test-utils/e2e'
+import { join, relative } from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { VueTemplateMulti, VueTemplateSingle } from '../const'
 
@@ -303,5 +306,42 @@ describe('basic', async () => {
       { name: 'no-baseless', fix: '/moved-permanently' },
       { name: 'redirects', fix: '/' },
     ])
+  })
+
+  it('endpoint inspect reads source files inside the project only', async () => {
+    // a file outside the project that holds the same broken link
+    const outsideFile = join(await mkdtemp(join(tmpdir(), 'link-checker-outside-')), 'outside.vue')
+    await writeFile(outsideFile, '<template>\n  <NuxtLink to="/foo">Foo</NuxtLink>\n</template>\n')
+    const [result] = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: [{
+          paths: [outsideFile, relative(resolve('../fixtures/basic'), outsideFile), '/etc/passwd', VueTemplateSingle],
+          link: '/foo',
+          textContent: 'Foo',
+        }],
+        ids: [],
+      },
+    })
+    expect(result.passes).toBe(false)
+    expect(result.sources.map((s: any) => s.filepath)).toEqual([VueTemplateSingle])
+    expect(result.diff.map((d: any) => d.filepath)).toEqual([VueTemplateSingle])
+  })
+
+  it('endpoint inspect does not read project files outside the app sources', async () => {
+    // nuxt.config.ts holds the quoted module name, which inspects as a broken relative link
+    const [result] = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: [{
+          paths: ['nuxt.config.ts', resolve('../fixtures/basic/nuxt.config.ts'), 'server/middleware/moved.ts'],
+          link: 'nuxt-link-checker',
+          textContent: 'Link checker',
+        }],
+        ids: [],
+      },
+    })
+    expect(result.passes).toBe(false)
+    expect(result.sources).toEqual([])
   })
 })

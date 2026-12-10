@@ -3,6 +3,7 @@ import { generateFileLinkDiff, generateFileLinkPreviews, lruFsCache } from './di
 import { inspect } from './inspect'
 import { hasConfiguredFileExtension, isNonFetchableLink } from './inspections/util'
 import { createPublicDirectoryIndexLookup, isLinkToPublicDirectoryIndex } from './public-dir'
+import { resolveSourceFilePaths } from './source-files'
 
 export {
   createPublicDirectoryIndexLookup,
@@ -14,4 +15,5 @@ export {
   isLinkToPublicDirectoryIndex,
   isNonFetchableLink,
   lruFsCache,
+  resolveSourceFilePaths,
 }
