@@ -72,7 +72,10 @@ describe('basic', async () => {
               "lang": "vue",
               "previews": [
                 {
-                  "code": "",
+                  "code": "<template>
+        <NuxtLink to="/foo">
+          Foo
+        </NuxtLink>",
                   "columnNumber": 14,
                   "lineNumber": 2,
                 },

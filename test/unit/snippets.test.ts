@@ -74,7 +74,10 @@ describe('snippets', () => {
     expect(preview).toMatchInlineSnapshot(`
       [
         {
-          "code": "",
+          "code": "<template>
+      <NuxtLink to="/foo">
+      Foo
+      </NuxtLink>",
           "columnNumber": 12,
           "lineNumber": 2,
         },
@@ -105,5 +108,25 @@ describe('snippets', () => {
         },
       ]
     `)
+  })
+
+  it('gives Markdown links a column within the line', () => {
+    const source = '# Title\nSee [Foo](/foo) and [Foo again](/foo).'
+    const sources = generateLinkSources(source, '/foo')
+    // same anchor as Vue links: two before the link start on its line
+    expect(sources.map(({ lineNumber, columnNumber }) => ({ lineNumber, columnNumber }))).toEqual([
+      { lineNumber: 2, columnNumber: 'See [Foo]'.length - 1 },
+      { lineNumber: 2, columnNumber: 'See [Foo](/foo) and [Foo again]'.length - 1 },
+    ])
+    // Vue links on the same line use the same anchor
+    const vue = generateLinkSources('<a>\n<NuxtLink to="/foo">', '/foo')
+    expect(vue[0]!.columnNumber).toBe('<NuxtLink to="/foo">'.indexOf('/foo') - 2)
+  })
+
+  it('previews a link in the first lines of a file', () => {
+    expect(generateLinkSourcePreviews('<a href="/foo">A</a>\n<p>B</p>\n<p>C</p>\n<p>D</p>', '/foo')[0]!.code)
+      .toBe('<a href="/foo">A</a>\n<p>B</p>\n<p>C</p>')
+    expect(generateLinkSourcePreviews('<div>\n<a href="/foo">A</a>\n<p>C</p>\n<p>D</p>\n<p>E</p>', '/foo')[0]!.code)
+      .toBe('<div>\n<a href="/foo">A</a>\n<p>C</p>\n<p>D</p>')
   })
 })
