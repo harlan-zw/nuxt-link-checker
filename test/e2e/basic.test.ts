@@ -108,7 +108,7 @@ describe('basic', async () => {
       { link: 'javascript:history.back()' },
       { link: '' },
       { link: 'mailto:hello@example.com' },
-      { link: 'https://nuxt.com' },
+      { link: 'https://example.invalid' },
     ]
     const results = await $fetch('/__link-checker__/inspect', {
       method: 'POST',
@@ -127,7 +127,7 @@ describe('basic', async () => {
       { link: '', passes: false, errors: [], warnings: ['no-missing-href'] },
       { link: 'mailto:hello@example.com', passes: true, errors: [], warnings: [] },
       // an external URL whose last segment holds a dot is inspected, not skipped as a dev asset
-      { link: 'https://nuxt.com', passes: true, errors: [], warnings: [] },
+      { link: 'https://example.invalid', passes: true, errors: [], warnings: [] },
     ])
   })
 
