@@ -21,7 +21,8 @@ export default function RuleMissingHash(): Rule {
       if (!link.includes('#') || link.endsWith('#top'))
         return
       // a fragment on its own, such as #team, points at the current page
-      if (path && fixSlashes(false, path) !== fromPath)
+      // the build scan page path can end with a slash, so compare both paths without one
+      if (path && (!fromPath || fixSlashes(false, path) !== fixSlashes(false, fromPath)))
         return
 
       if (!hash || ids.includes(hash) || ids.includes(safeDecodeURIComponent(hash)))
