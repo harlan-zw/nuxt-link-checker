@@ -65,10 +65,13 @@ export async function setupLinkCheckerClient({ nuxt, route }: { nuxt: NuxtApp, r
         return
       lastIds = [...new Set(Array.from(document.querySelectorAll('#__nuxt [id]'), el => el.id))]
       Array.from(document.querySelectorAll('#__nuxt a'), el => ({ el, link: el.getAttribute('href')! }))
-        .forEach(({ el, link }) => {
-          if (!link)
+        .forEach(({ el, link: href }) => {
+          // queue an anchor without an href as an empty link, as the build scan does, so no-missing-href can report it
+          const link = href || ''
+          // an anchor with role="button" needs no href
+          if (!link && el.getAttribute('role') === 'button')
             return
-          if (!filter(link))
+          if (link && !filter(link))
             return
           visibleLinks.add(link)
           elMap[link] = elMap[link] || []

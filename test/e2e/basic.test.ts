@@ -103,6 +103,34 @@ describe('basic', async () => {
     expect(result.warning.map((w: any) => ({ name: w.name, fix: w.fix }))).toEqual([{ name: 'redirects', fix: '/' }])
   })
 
+  it('endpoint inspect links that need no fetch', async () => {
+    const tasks = [
+      { link: 'javascript:history.back()' },
+      { link: '' },
+      { link: 'mailto:hello@example.com' },
+      { link: 'https://example.invalid' },
+    ]
+    const results = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: tasks.map(task => ({ ...task, paths: [], textContent: 'Link' })),
+        ids: [],
+      },
+    })
+    expect(results.map((r: any) => ({
+      link: r.link,
+      passes: r.passes,
+      errors: r.error?.map((e: any) => e.name),
+      warnings: r.warning?.map((w: any) => w.name),
+    }))).toEqual([
+      { link: 'javascript:history.back()', passes: false, errors: ['no-javascript'], warnings: [] },
+      { link: '', passes: false, errors: [], warnings: ['no-missing-href'] },
+      { link: 'mailto:hello@example.com', passes: true, errors: [], warnings: [] },
+      // an external URL whose last segment holds a dot is inspected, not skipped as a dev asset
+      { link: 'https://example.invalid', passes: true, errors: [], warnings: [] },
+    ])
+  })
+
   it('endpoint inspect public directory index', async () => {
     // public/demo/index.html loads style.css relatively, so only /demo/ renders it correctly
     const results = await $fetch('/__link-checker__/inspect', {
