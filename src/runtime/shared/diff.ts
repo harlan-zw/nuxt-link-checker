@@ -7,46 +7,37 @@ import MagicString from 'magic-string'
 export const lruFsCache = new Map<string, string>()
 
 const regexEscapeRe = /[-/\\^$*+?.()|[\]{}]/g
+// text before a quoted value that makes it a link destination: href="", :to="'", { to: '' }
+const linkDestinationPrefixRe = /(?<![\w-])(?:to|href)["']?\s*[=:]\s*["']?$/
 
 export function generateLinkSources(s: string, link: string): { start: number, end: number, lineNumber: number, columnNumber: number }[] {
   // escape link for regex
   const regEscapedLink = link.replace(regexEscapeRe, '\\$&')
-  const VueLinkRegExp = new RegExp(`(['"])${regEscapedLink}(['"])`)
-  // need to match links like [About Us](/about-us)
-  const MdLinkRegExp = new RegExp(`\\[.*\\]\\((${regEscapedLink})\\)`)
-  // split the file into lines
-  const lines = s.split('\n')
+  // match links like to="/about-us" or href='/about-us'
+  const VueLinkRegExp = new RegExp(`(['"])${regEscapedLink}\\1`, 'g')
+  // match links like [About Us](/about-us)
+  const MdLinkRegExp = new RegExp(`\\]\\(${regEscapedLink}\\)`, 'g')
   const sources = []
-  // scan all lines for the link
-  for (const [i, line] of lines.entries()) {
+  // offset of the current line in the file
+  let lineStart = 0
+  for (const [i, line] of s.split('\n').entries()) {
     const lineNumber = i + 1
-    const preLineLength = lines.slice(0, lineNumber - 1).join('\n').length + 1
-    // need to get the line index using the LinkRegExp
-    let index = line.search(VueLinkRegExp)
-    if (index !== -1) {
-      // get the line number
-      // get the column number
-      const columnNumber = index - 1
-      // need to correct offsets for quotes
-      const start = preLineLength + index + 1
-      const end = start + link.length
-      sources.push({ start, end, lineNumber, columnNumber })
+    const quoted = [...line.matchAll(VueLinkRegExp)]
+    // prefer link destinations, so another attribute with the same value stays as written
+    const destinations = quoted.filter(match => linkDestinationPrefixRe.test(line.slice(0, match.index)))
+    for (const match of destinations.length ? destinations : quoted) {
+      // skip the opening quote
+      const start = lineStart + match.index + 1
+      sources.push({ start, end: start + link.length, lineNumber, columnNumber: match.index - 1 })
     }
-    else {
-      index = line.search(MdLinkRegExp)
-      if (index !== -1) {
-        const substr = line.slice(index)
-        // we need to start from the first ( from [About Us](/about-us/)
-        const start = preLineLength + index + substr.indexOf('(', index) + 1
-        const end = start + link.length
-        // sanity check, should match
-        if (s.substring(start, end) === link) {
-          sources.push({ start, end, lineNumber: i + 1, columnNumber: start })
-        }
-      }
+    for (const match of line.matchAll(MdLinkRegExp)) {
+      // skip the ](
+      const start = lineStart + match.index + 2
+      sources.push({ start, end: start + link.length, lineNumber, columnNumber: start })
     }
+    lineStart += line.length + 1
   }
-  return sources
+  return sources.sort((a, b) => a.start - b.start)
 }
 
 // amount of lines before and after the source line to show
@@ -77,7 +68,9 @@ export async function generateFileLinkDiff(filepath: string, original: string, r
 }
 
 export function generateLinkSourcePreviews(s: string, link: string): InspectionPreview[] {
+  // one preview per line, a line can hold the link more than once
   const sources = generateLinkSources(s, link)
+    .filter((source, i, all) => all.findIndex(other => other.lineNumber === source.lineNumber) === i)
   const lines = s.split('\n')
   return sources.map(({ lineNumber, columnNumber }) => {
     // get the snippet, use LINE_PREVIEW_OFFSET
