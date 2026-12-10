@@ -51,7 +51,7 @@ export interface ModuleOptions {
    *   '/admin/**',        // Exclude all admin routes
    *   '/api/*',           // Exclude direct /api children
    *   /^\/blog\/\d+$/,    // Exclude blog posts using regex
-   *   'https://example.com/**'  // Exclude external domain
+   *   /^https:\/\/example\.com\//,  // Exclude an external domain (wildcards do not match full URLs)
    * ]
    * ```
    */
@@ -88,7 +88,10 @@ export interface ModuleOptions {
     publish?: boolean
   }
   /**
-   * Whether to show live inspections in your Nuxt app.
+   * Has no effect. Live Inspections start when you open the Link Checker tab in Nuxt DevTools.
+   * To hide or show them, use the Hide Inspections button in that tab. The browser keeps your choice.
+   *
+   * @deprecated Use the Hide Inspections button in the Link Checker DevTools tab.
    */
   showLiveInspections: boolean
   /**

@@ -28,7 +28,7 @@ The `trailing-slash` rule reads `site.trailingSlash`, not a `linkChecker` option
 - **Default exclusions.** `excludeLinks` starts with `/^\/_/` and `/^\/llms(-[\w-]+)?\.txt$/`. Your entries are added to these; they do not replace them. With a non root `app.baseURL`, the base URL is also excluded.
 - **External links are not fetched.** `fetchRemoteUrls` is `false`, so every absolute external link counts as a 200.
 - **Links to files in `public/` pass** without a request.
-- **Dev.** With Nuxt DevTools on, the module adds a Link Checker DevTools tab and `/__link-checker__/*` server routes. On page squiggles need `showLiveInspections: true`.
+- **Dev.** With Nuxt DevTools on, the module adds a Link Checker DevTools tab and `/__link-checker__/*` server routes. On page squiggles start when the Link Checker tab opens. Its Hide Inspections button toggles them. `showLiveInspections` has no effect.
 - **DevTools host.** The DevTools tab needs `nuxtseo-devtools-host` as a dev dependency. Without it, the tab shows an install button.
 - **ESLint.** With `@nuxt/eslint`, the module registers `link-checker/valid-route` (error) and `link-checker/valid-sitemap-link` (warn) for `.vue`, `.ts`, and `.md` files.
 
