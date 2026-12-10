@@ -33,7 +33,8 @@ export function generateLinkSources(s: string, link: string): { start: number, e
     for (const match of line.matchAll(MdLinkRegExp)) {
       // skip the ](
       const start = lineStart + match.index + 2
-      sources.push({ start, end: start + link.length, lineNumber, columnNumber: start })
+      // column within the line, with the same anchor as Vue links above: two before the link start
+      sources.push({ start, end: start + link.length, lineNumber, columnNumber: match.index })
     }
     lineStart += line.length + 1
   }
@@ -74,7 +75,8 @@ export function generateLinkSourcePreviews(s: string, link: string): InspectionP
   const lines = s.split('\n')
   return sources.map(({ lineNumber, columnNumber }) => {
     // get the snippet, use LINE_PREVIEW_OFFSET
-    const code = lines.slice(lineNumber - LINE_PREVIEW_OFFSET - 1, lineNumber + LINE_PREVIEW_OFFSET).join('\n')
+    // clamp at the first line, a negative start would count from the end of the file
+    const code = lines.slice(Math.max(0, lineNumber - LINE_PREVIEW_OFFSET - 1), lineNumber + LINE_PREVIEW_OFFSET).join('\n')
     return { code, lineNumber, columnNumber }
   })
 }
