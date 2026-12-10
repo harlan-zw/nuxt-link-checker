@@ -4,6 +4,21 @@
 version: 1
 preset: strict
 prConformance: true
+classifierMode: observe
+
+systemProfile:
+  productType: library
+  description: Nuxt module (nuxt-link-checker) running 15 SEO link inspections during development, prerendering, and static builds, with build-time HTML, Markdown, and JSON reports, a Nuxt DevTools live fix UI, and an ESLint plugin.
+  highCostFailureModes:
+    - Exposing dev-only link inspection or source-file diff and fix endpoints (/__link-checker__/*) in production builds
+    - Producing false-positive link errors that break downstream CI builds when failOnError is enabled, or missing real broken internal links
+    - Corrupting user source files when applying automated link fixes or generating file diffs in DevTools
+    - Allowing unbounded crawl fetches, missing timeouts, or unvalidated filesystem path resolution during link inspection
+  invariants:
+    - Dev-only inspection routes and source-file fix handlers never activate in production runtime builds
+    - Source file resolution and automated diff fixes stay confined within the configured project root and preserve surrounding file content
+    - Inspection rules respect user excludeLinks, skipInspections, fetchTimeout, and configured redirects without silent overrides
+    - Package exports (., ./eslint) and prerender reporting stay compatible across Nuxt 4.6+, Nuxt 5, and Nitro
 
 review:
   roles:
