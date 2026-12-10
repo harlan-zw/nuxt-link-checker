@@ -14,6 +14,12 @@ describe('resolveProjectFilePaths', () => {
     rootDir = join(base, 'project')
     await mkdir(join(rootDir, 'pages'), { recursive: true })
     await writeFile(join(rootDir, 'pages/index.vue'), '')
+    await writeFile(join(rootDir, '.env'), '')
+    await writeFile(join(rootDir, 'secrets.json'), '')
+    await mkdir(join(rootDir, '.git'))
+    await writeFile(join(rootDir, '.git/config.js'), '')
+    await mkdir(join(rootDir, 'node_modules/pkg'), { recursive: true })
+    await writeFile(join(rootDir, 'node_modules/pkg/index.js'), '')
     outsideFile = join(base, 'outside.vue')
     await writeFile(outsideFile, '')
     // a sibling that shares the project directory name as a prefix
@@ -36,6 +42,11 @@ describe('resolveProjectFilePaths', () => {
       join(base, 'project-other/index.vue'),
       '/etc/passwd',
     ])).toEqual([])
+  })
+
+  // link sources live in components and pages, so other project files are never read
+  it('drops project files that cannot hold a link source', async () => {
+    expect(await resolveProjectFilePaths(rootDir, ['.env', 'secrets.json', '.git/config.js', 'node_modules/pkg/index.js'])).toEqual([])
   })
 
   it('drops a symlink that points outside the project', async () => {

@@ -1,13 +1,24 @@
 import { realpath } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'pathe'
+import { extname, isAbsolute, relative, resolve } from 'pathe'
 
-function isInsideDirectory(dir: string, path: string): boolean {
+// file types that hold link sources: components, pages and content
+const sourceFileExtensions = new Set(['.vue', '.js', '.jsx', '.mjs', '.ts', '.tsx', '.mts', '.md', '.mdx', '.markdown', '.html'])
+
+/**
+ * Whether `path` is a source file inside `dir`.
+ * Hidden files, such as `.env`, and dependencies in `node_modules` are not source files.
+ * A path outside `dir` starts with a `..` segment, so it is hidden too.
+ */
+function isProjectSourceFile(dir: string, path: string): boolean {
   const rel = relative(dir, path)
-  return rel !== '' && rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel)
+  if (rel === '' || isAbsolute(rel))
+    return false
+  return rel.split('/').every(segment => !segment.startsWith('.') && segment !== 'node_modules')
+    && sourceFileExtensions.has(extname(rel).toLowerCase())
 }
 
 /**
- * Resolve source file paths against `rootDir` and keep only the files inside it.
+ * Resolve source file paths against `rootDir` and keep only the source files inside it.
  * The check uses the real path, so `..` segments and symlinks cannot reach files outside the project.
  * The returned paths keep their resolved form, so callers show the same paths as before.
  */
@@ -19,7 +30,7 @@ export async function resolveProjectFilePaths(rootDir: string, paths: string[]):
         // a missing file has no previews, so dropping it changes nothing
         return undefined
       })
-      return realPath && isInsideDirectory(realRoot, realPath) ? path : undefined
+      return realPath && isProjectSourceFile(realRoot, realPath) ? path : undefined
     }),
   )
   return files.filter((path): path is string => !!path)
