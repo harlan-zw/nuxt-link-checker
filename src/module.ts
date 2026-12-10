@@ -51,7 +51,7 @@ export interface ModuleOptions {
    *   '/admin/**',        // Exclude all admin routes
    *   '/api/*',           // Exclude direct /api children
    *   /^\/blog\/\d+$/,    // Exclude blog posts using regex
-   *   /^https:\/\/example\.com\//,  // Exclude an external domain (wildcards do not match full URLs)
+   *   /^https:\/\/example\.com(?:[/?#]|$)/,  // Exclude an external domain (wildcards do not match full URLs)
    * ]
    * ```
    */
