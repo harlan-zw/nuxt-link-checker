@@ -2,7 +2,7 @@ import { getLinkResponse } from './crawl'
 import { generateFileLinkDiff, generateFileLinkPreviews, lruFsCache } from './diff'
 import { inspect } from './inspect'
 import { hasConfiguredFileExtension, isNonFetchableLink } from './inspections/util'
-import { createPublicDirectoryIndexLookup } from './public-dir'
+import { createPublicDirectoryIndexLookup, isLinkToPublicDirectoryIndex } from './public-dir'
 
 export {
   createPublicDirectoryIndexLookup,
@@ -11,6 +11,7 @@ export {
   getLinkResponse,
   hasConfiguredFileExtension,
   inspect,
+  isLinkToPublicDirectoryIndex,
   isNonFetchableLink,
   lruFsCache,
 }
