@@ -11,6 +11,7 @@ export default defineNuxtConfig({
 
   routeRules: {
     '/live-only': { prerender: false },
+    '/blog/live-sibling': { prerender: false },
   },
 
   nitro: {

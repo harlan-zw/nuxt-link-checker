@@ -6,7 +6,7 @@ import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
 import { parseURL, withoutBase } from 'ufo'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isNonFetchableLink, lruFsCache } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isNonFetchableLink, lruFsCache, resolveDocumentRelativeLink } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -120,7 +120,8 @@ export default defineEventHandler(async (e) => {
         return { passes: true }
 
       const response = await getLinkResponse({
-        link,
+        // fetch a document-relative link from the page it is on, as a browser does
+        link: resolveDocumentRelativeLink(link, partialCtx.fromPath, partialCtx.siteConfig.trailingSlash),
         timeout: runtimeConfig.fetchTimeout,
         fetchRemoteUrls: runtimeConfig.fetchRemoteUrls,
         fetch: localFetch,

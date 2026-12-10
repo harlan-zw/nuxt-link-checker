@@ -118,6 +118,20 @@ describe('basic', async () => {
     ])
   })
 
+  it('endpoint inspect document-relative link', async () => {
+    // on /about, moved-permanently points at /moved-permanently, which redirects to the home page
+    const [result] = await $fetch('/__link-checker__/inspect', {
+      method: 'POST',
+      body: {
+        tasks: [{ paths: [], link: 'moved-permanently', textContent: 'Moved page' }],
+        ids: [],
+        path: '/about',
+      },
+    })
+    expect(result.error).toEqual([])
+    expect(result.warning.map((w: any) => w.name)).toEqual(['no-baseless', 'redirects'])
+  })
+
   it('endpoint inspect multi', async () => {
     const singleInspect = await $fetch('/__link-checker__/inspect', {
       method: 'POST',
