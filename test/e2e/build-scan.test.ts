@@ -30,6 +30,9 @@ describe('build scan', () => {
     // the report lists only links with issues
     expect(links.find((l: any) => l.link === '/demo/')).toBeUndefined()
     expect(links).toContainEqual({ link: '/demo', issues: ['trailing-slash'] })
+    // files/report.html is served at /files/report.html by nitro.publicAssets, not from public/
+    expect(links.find((l: any) => l.link === '/files/report.html')).toBeUndefined()
+    expect(links).toContainEqual({ link: '/files/missing.html', issues: ['no-error-response'] })
     // a malformed percent-encoding cannot be decoded, the link must still be reported, not dropped
     expect(links).toContainEqual({ link: '/50%off', issues: ['no-error-response'] })
 
