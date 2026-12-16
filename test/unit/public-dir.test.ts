@@ -1,5 +1,6 @@
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { isLinkToPublicDirectoryIndex } from '../../src/runtime/shared/public-dir'
+import { createPublicAssetLookup, isLinkToPublicDirectoryIndex } from '../../src/runtime/shared/public-dir'
 
 describe('isLinkToPublicDirectoryIndex', () => {
   const isPublicDirectoryIndex = (path: string): boolean => path === '/demo' || path === '/demo/'
@@ -11,5 +12,31 @@ describe('isLinkToPublicDirectoryIndex', () => {
   // a link with a host must be fetched, even when its path matches a public directory index
   it.each(['https://other.example/demo/', '//cdn.example/demo/', '/other/'])('does not find %s', (link) => {
     expect(isLinkToPublicDirectoryIndex(link, isPublicDirectoryIndex)).toBe(false)
+  })
+})
+
+describe('createPublicAssetLookup', () => {
+  const fixture = (path: string): string => fileURLToPath(new URL(`../fixtures/build-scan/${path}`, import.meta.url))
+  const isPublicAsset = createPublicAssetLookup([
+    { dir: fixture('public'), baseURL: '/' },
+    { dir: fixture('files'), baseURL: '/files' },
+  ])
+
+  it.each(['/demo/index.html', '/files/report.html'])('finds the file %s', (path) => {
+    expect(isPublicAsset(path)).toBe(true)
+  })
+
+  // a directory is not a file, and a path must stay under the base URL and inside the directory
+  it.each([
+    '/files',
+    '/files/',
+    '/demo',
+    '/files/missing.html',
+    '/report.html',
+    '/files/../nuxt.config.ts',
+    '//demo/index.html',
+    `/search?q=${'a'.repeat(300)}`,
+  ])('does not find %s', (path) => {
+    expect(isPublicAsset(path)).toBe(false)
   })
 })

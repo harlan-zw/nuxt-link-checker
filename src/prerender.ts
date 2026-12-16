@@ -22,7 +22,7 @@ import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
 import { isRedirectStatus } from './runtime/shared/inspections/util.ts'
-import { createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
+import { createPublicAssetLookup, createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
 const { gray, yellow, dim, red, white } = colors
@@ -450,6 +450,8 @@ async function processRouteLinks(
   const { urlFilter, config, nuxt, siteConfig, pageSearcher } = context
   const publicDir = resolve(nuxt.options.rootDir, nuxt.options.dir.public)
   const isPublicDirectoryIndex = createPublicDirectoryIndexLookup(publicDir)
+  // Nitro also serves the public directories of layers and the directories a module or the user adds
+  const isPublicAsset = createPublicAssetLookup(context.nitro.options.publicAssets)
 
   // Process links in parallel but with controlled concurrency
   const links = payload.links || []
@@ -476,7 +478,7 @@ async function processRouteLinks(
             timeout: config.fetchTimeout,
             fetchRemoteUrls: config.fetchRemoteUrls,
             isInStorage(path) {
-              return existsSync(resolve(publicDir, withoutLeadingSlash(path)))
+              return existsSync(resolve(publicDir, withoutLeadingSlash(path))) || isPublicAsset(path)
             },
           })
 
