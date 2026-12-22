@@ -22,18 +22,37 @@ describe('createPublicAssetLookup', () => {
     { dir: fixture('files'), baseURL: '/files' },
   ])
 
-  it.each(['/demo/index.html', '/files/report.html'])('finds the file %s', (path) => {
+  it.each([
+    '/demo/index.html',
+    '/files/report.html',
+    '/files/report.html?v=1',
+    '/files/q&a.html',
+    '/files/q%26a.html',
+    '/demo',
+    '/demo/',
+    '/files/guide',
+    '/files/guide/?tab=1',
+  ])('finds the file that serves %s', (path) => {
     expect(isPublicAsset(path)).toBe(true)
   })
 
-  // a directory is not a file, and a path must stay under the base URL and inside the directory
+  it('serves the index of the directory itself at its base URL', () => {
+    const isGuide = createPublicAssetLookup([{ dir: fixture('files/guide'), baseURL: '/guide' }])
+    expect(isGuide('/guide')).toBe(true)
+    expect(isGuide('/guide/')).toBe(true)
+    expect(isGuide('/guidebook')).toBe(false)
+  })
+
+  // a directory without an index is not a page, and a path must stay under the base URL and inside the directory
   it.each([
     '/files',
     '/files/',
-    '/demo',
     '/files/missing.html',
+    '/files/missing.html?file=/files/report.html',
     '/report.html',
     '/files/../nuxt.config.ts',
+    '/files/%2E%2E/nuxt.config.ts',
+    '/files/50%off',
     '//demo/index.html',
     `/search?q=${'a'.repeat(300)}`,
   ])('does not find %s', (path) => {
