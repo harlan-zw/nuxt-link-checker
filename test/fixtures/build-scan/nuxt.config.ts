@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineNuxtConfig } from 'nuxt/config'
 
 export default defineNuxtConfig({
@@ -12,6 +13,11 @@ export default defineNuxtConfig({
   routeRules: {
     // public/demo/index.html is a static file: the Nitro crawler would render /demo/ as a Nuxt page and 404
     '/demo/**': { prerender: false },
+  },
+
+  nitro: {
+    // a folder outside public/, served at /files
+    publicAssets: [{ dir: fileURLToPath(new URL('./files', import.meta.url)), baseURL: '/files' }],
   },
 
   linkChecker: {
