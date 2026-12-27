@@ -272,8 +272,8 @@ async function generateHtmlReport(reports: PathReport[], {
     : ''
 
   const html = htmlTemplate
-    .replace('<!-- REPORT -->', `${reportMeta}\n${summary}\n${issueSummary}\n${tableOfContents}\n${reportHtml || '<div class="no-issues">All links are valid! 🎉</div>'}${orphanHtml}`)
-    .replaceAll('<!-- SiteName -->', `Link Report - ${siteConfig?.name || ''}`)
+    .replace('<!-- REPORT -->', () => `${reportMeta}\n${summary}\n${issueSummary}\n${tableOfContents}\n${reportHtml || '<div class="no-issues">All links are valid! 🎉</div>'}${orphanHtml}`)
+    .replaceAll('<!-- SiteName -->', () => `Link Report - ${siteConfig?.name || ''}`)
 
   await storage.setItem('link-checker-report.html', html)
   return resolve(storageFilepath, 'link-checker-report.html')
@@ -410,7 +410,7 @@ async function generateMarkdownReport(reports: PathReport[], { storage, storageF
         '',
         'These prerendered pages have no inbound internal links from other prerendered pages.',
         '',
-        ...orphanPages.map(route => `- \`${route}\``),
+        ...orphanPages.map(route => `- ${formatMarkdownCodeSpan(route)}`),
         '',
       ].join('\n')
     : ''
@@ -446,6 +446,19 @@ const HTML_ESCAPE_MAP: Record<string, string> = {
 
 function escapeHtml(text: string): string {
   return text.replace(HTML_ESCAPE_RE, ch => HTML_ESCAPE_MAP[ch]!)
+}
+
+const BACKTICK_RUN_RE = /`+/g
+
+function formatMarkdownCodeSpan(text: string): string {
+  let maxRun = 0
+  for (const match of text.matchAll(BACKTICK_RUN_RE)) {
+    if (match[0].length > maxRun)
+      maxRun = match[0].length
+  }
+  const fence = '`'.repeat(maxRun + 1)
+  const needsPadding = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ') && text.trim().length > 0)
+  return needsPadding ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`
 }
 
 const nonWordRe = /[^\w\s-]/g

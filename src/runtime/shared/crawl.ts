@@ -1,8 +1,6 @@
 import type { $Fetch } from 'ofetch'
 import { $fetch } from 'ofetch'
-import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink } from './inspections/util.ts'
-
-const ABSOLUTE_HTTP_RE = /^(?:https?:)?\/\//i
+import { isHttpOrProtocolRelativeLink, isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './inspections/util.ts'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -33,6 +31,8 @@ export interface GetLinkResponseOptions {
   /** Whether the page URL ends with a slash, which decides the directory a document-relative link resolves against. */
   trailingSlash?: boolean
   baseURL?: string
+  /** App base URL (e.g. `/docs/`), used to map public own-site paths to unprefixed app route keys. */
+  appBaseURL?: string
   /** Site URL used to detect absolute links targeting the site's own host and check them locally. */
   siteUrl?: string
   timeout?: number
@@ -42,7 +42,7 @@ export interface GetLinkResponseOptions {
   isInStorage: (path: string) => boolean
 }
 
-export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, siteUrl, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
+export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, appBaseURL, siteUrl, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
   // a browser resolves a document-relative link against the page URL, not the site root
   if (fromPath !== undefined)
     link = resolveDocumentRelativeLink(link, fromPath, trailingSlash)
@@ -51,8 +51,27 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
     link = link.split('#')[0]!
   // resolve absolute links targeting the site's own host to their internal path so they are checked locally
   const ownSitePath = resolveOwnSiteLink(link, siteUrl)
-  if (ownSitePath !== null)
-    link = ownSitePath
+  if (ownSitePath !== null) {
+    const fetchPath = safeDecodeURI(ownSitePath)
+    const appPath = stripAppBase(ownSitePath, appBaseURL)
+    if (appPath !== null) {
+      const routeKey = safeDecodeURI(appPath)
+      if (routeKey in responses)
+        return responses[routeKey]!
+      if (isInStorage(routeKey)) {
+        responses[routeKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
+        return responses[routeKey]!
+      }
+      responses[routeKey] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
+      return responses[routeKey]!
+    }
+    // own-site URL outside appBaseURL: never collide with app route keys in responses or public storage
+    const externalKey = safeDecodeURI(link)
+    if (externalKey in responses)
+      return responses[externalKey]!
+    responses[externalKey] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
+    return responses[externalKey]!
+  }
   link = safeDecodeURI(link)
   if (link in responses) {
     return responses[link]!
@@ -66,7 +85,7 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
     return responses[link]!
   }
   // handle external absolute links
-  if (ABSOLUTE_HTTP_RE.test(link)) {
+  if (isHttpOrProtocolRelativeLink(link)) {
     responses[link] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
     return responses[link]!
   }

@@ -1,36 +1,79 @@
 import type { Rule } from '../../types'
 import { fixSlashes } from 'nuxt-site-config/urls'
-import { hasProtocol, parseURL } from 'ufo'
+import { hasProtocol, withoutTrailingSlash } from 'ufo'
 
 const FILE_EXTENSION_RE = /\.([0-9a-z]+)$/i
-const HTTP_OR_PROTOCOL_RELATIVE_RE = /^(?:https?:)?\/\//i
+const HTTP_SCHEME_RE = /^https?:/i
 
 /** Fold a leading `www.` and lowercase a host so `www.example.com` matches `example.com`. */
 export function foldWwwHost(host: string | false | undefined | null): string {
   return (host || '').toLowerCase().replace(/^www\./, '')
 }
 
+/** Whether a link uses an HTTP(S) scheme or protocol-relative prefix (`//`). */
+export function isHttpOrProtocolRelativeLink(link: string): boolean {
+  const trimmed = link.trim()
+  return HTTP_SCHEME_RE.test(trimmed) || trimmed.startsWith('//')
+}
+
+function parseHttpUrl(input: string): URL | null {
+  const trimmed = input.trim()
+  if (HTTP_SCHEME_RE.test(trimmed)) {
+    try {
+      return new URL(trimmed)
+    }
+    catch {
+      return null
+    }
+  }
+  if (trimmed.startsWith('//') && !trimmed.startsWith('///')) {
+    try {
+      return new URL(`https:${trimmed}`)
+    }
+    catch {
+      return null
+    }
+  }
+  return null
+}
+
 /**
  * If `link` is an HTTP(S) or protocol-relative URL targeting `siteUrl`'s host (ignoring a leading `www.`),
- * return its internal `pathname + search`. Otherwise return `null`.
+ * return its normalized internal `pathname + search`. Otherwise return `null`.
  */
 export function resolveOwnSiteLink(link: string, siteUrl?: string): string | null {
   if (!siteUrl)
     return null
-  const trimmed = link.trim()
-  if (!HTTP_OR_PROTOCOL_RELATIVE_RE.test(trimmed))
-    return null
   const normalizedSiteUrl = siteUrl.trim()
   if (!normalizedSiteUrl || (normalizedSiteUrl.startsWith('/') && !normalizedSiteUrl.startsWith('//')))
     return null
-  const siteHost = foldWwwHost(parseURL(hasProtocol(normalizedSiteUrl, { acceptRelative: true }) ? normalizedSiteUrl : `https://${normalizedSiteUrl}`).host)
+  const siteParsed = parseHttpUrl(isHttpOrProtocolRelativeLink(normalizedSiteUrl) ? normalizedSiteUrl : `https://${normalizedSiteUrl}`)
+  const siteHost = foldWwwHost(siteParsed?.host)
   if (!siteHost)
     return null
-  const parsed = parseURL(trimmed)
-  const linkHost = foldWwwHost(parsed.host)
+  const linkParsed = parseHttpUrl(link)
+  const linkHost = foldWwwHost(linkParsed?.host)
   if (!linkHost || linkHost !== siteHost)
     return null
-  return `${parsed.pathname || '/'}${parsed.search}`
+  return `${linkParsed!.pathname || '/'}${linkParsed!.search}`
+}
+
+/**
+ * Map a public site-relative path (optionally with a query string) to an app-relative route key
+ * under `appBaseURL`. Returns `null` when `appBaseURL` is non-root and `path` lies outside it.
+ */
+export function stripAppBase(path: string, appBaseURL?: string): string | null {
+  if (!appBaseURL || appBaseURL === '/')
+    return path
+  const normalizedBase = withoutTrailingSlash(appBaseURL)
+  if (!normalizedBase || normalizedBase === '/')
+    return path
+  const queryStart = path.indexOf('?')
+  const pathname = queryStart === -1 ? path : path.slice(0, queryStart)
+  const search = queryStart === -1 ? '' : path.slice(queryStart)
+  if (pathname !== normalizedBase && !pathname.startsWith(`${normalizedBase}/`))
+    return null
+  return `${pathname.slice(normalizedBase.length) || '/'}${search}`
 }
 
 export function hasConfiguredFileExtension(path: string, fileExtensions: unknown): boolean {

@@ -5,7 +5,6 @@ import type { ExtractedPayload, InspectionContext, PathReport } from './build/re
 import type { ModuleOptions } from './module'
 import type { LinkResponse } from './runtime/shared/crawl'
 import type { LinkInspectionResult } from './runtime/types'
-import { existsSync } from 'node:fs'
 import { extendRouteRules, getNitroVersion, useNuxt, useRuntimeConfig } from '@nuxt/kit'
 import { colors } from 'consola/utils'
 import Fuse from 'fuse.js'
@@ -13,7 +12,7 @@ import { useSiteConfig } from 'nuxt-site-config/kit'
 import { isNuxtGenerate } from 'nuxtseo-shared/kit'
 import { createPrerenderFetch } from 'nuxtseo-shared/prerender'
 import { resolve } from 'pathe'
-import { hasProtocol, withBase, withoutBase, withoutLeadingSlash, withoutTrailingSlash } from 'ufo'
+import { hasProtocol, withBase, withoutTrailingSlash } from 'ufo'
 import { ELEMENT_NODE, parse, walkSync } from 'ultrahtml'
 import { createStorage } from 'unstorage'
 import fsDriver from 'unstorage/drivers/fs'
@@ -21,7 +20,7 @@ import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
-import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink } from './runtime/shared/inspections/util.ts'
+import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './runtime/shared/inspections/util.ts'
 import { createPublicAssetLookup, createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
@@ -47,13 +46,10 @@ const EXCLUDED_ORPHAN_ROUTES = new Set([
   '/index.html',
 ])
 
-function normalizeOrphanRoutePath(path: string, baseURL?: string): string {
+function normalizeAppRoutePath(path: string): string {
   const withoutHash = path.split('#')[0]!
   const withoutQuery = withoutHash.split('?')[0]!
-  let pathname = safeDecodeURI(withoutQuery)
-  if (baseURL && baseURL !== '/') {
-    pathname = withoutBase(pathname, withoutTrailingSlash(baseURL))
-  }
+  const pathname = safeDecodeURI(withoutQuery)
   if (!pathname || pathname === '/')
     return '/'
   return withoutTrailingSlash(pathname) || '/'
@@ -81,20 +77,33 @@ export function findOrphanPages(
   const inboundTargets = new Set<string>()
 
   for (const [fromRoute, payload] of payloads) {
-    const fromNormalized = normalizeOrphanRoutePath(fromRoute, baseURL)
+    const fromNormalized = normalizeAppRoutePath(fromRoute)
     for (const { link } of payload.links || []) {
       const trimmed = link.trim()
       if (!trimmed || isNonFetchableLink(trimmed))
         continue
-      let resolved = resolveDocumentRelativeLink(trimmed, fromRoute, trailingSlash)
-      const ownSitePath = resolveOwnSiteLink(resolved, siteUrl)
+
+      let appTarget: string | null
+      const ownSitePath = resolveOwnSiteLink(trimmed, siteUrl)
       if (ownSitePath !== null) {
-        resolved = ownSitePath
+        // own-site absolute links use public paths, so map into appBaseURL only when inside it
+        appTarget = stripAppBase(ownSitePath, baseURL)
       }
-      else if (hasProtocol(resolved, { acceptRelative: true })) {
+      else if (hasProtocol(trimmed, { acceptRelative: true })) {
         continue
       }
-      const targetNormalized = normalizeOrphanRoutePath(resolved, baseURL)
+      else if (trimmed.startsWith('/')) {
+        // root-relative links use public paths, so map into appBaseURL only when inside it
+        appTarget = stripAppBase(trimmed.split('#')[0]!, baseURL)
+      }
+      else {
+        // document-relative links resolve against the already app-relative route key
+        appTarget = resolveDocumentRelativeLink(trimmed, fromRoute, trailingSlash)
+      }
+
+      if (appTarget === null)
+        continue
+      const targetNormalized = normalizeAppRoutePath(appTarget)
       if (targetNormalized !== fromNormalized) {
         inboundTargets.add(targetNormalized)
       }
@@ -104,7 +113,7 @@ export function findOrphanPages(
   return payloads
     .map(([route]) => route)
     .filter((route) => {
-      const normalized = normalizeOrphanRoutePath(route, baseURL)
+      const normalized = normalizeAppRoutePath(route)
       if (EXCLUDED_ORPHAN_ROUTES.has(normalized.toLowerCase()))
         return false
       if (urlFilter && !urlFilter(route))
@@ -540,8 +549,12 @@ async function processRouteLinks(
   const { urlFilter, config, nuxt, siteConfig, pageSearcher } = context
   const publicDir = resolve(nuxt.options.rootDir, nuxt.options.dir.public)
   const isPublicDirectoryIndex = createPublicDirectoryIndexLookup(publicDir)
-  // Nitro also serves the public directories of layers and the directories a module or the user adds
-  const isPublicAsset = createPublicAssetLookup(context.nitro.options.publicAssets)
+  // Nitro serves public/ plus layer and module publicAssets; keep every probe root-contained
+  const isPublicAsset = createPublicAssetLookup([
+    { dir: publicDir, baseURL: '/' },
+    ...context.nitro.options.publicAssets,
+  ])
+  const appBaseURL = context.nitro.options.baseURL
 
   // Process links in parallel but with controlled concurrency
   const links = payload.links || []
@@ -564,13 +577,12 @@ async function processRouteLinks(
             fromPath: route,
             trailingSlash: siteConfig.trailingSlash,
             baseURL: siteConfig.url,
+            appBaseURL,
             siteUrl: siteConfig.url,
             fetch: context.fetch,
             timeout: config.fetchTimeout,
             fetchRemoteUrls: config.fetchRemoteUrls,
-            isInStorage(path) {
-              return existsSync(resolve(publicDir, withoutLeadingSlash(path))) || isPublicAsset(path)
-            },
+            isInStorage: isPublicAsset,
           })
 
       const report = inspect({

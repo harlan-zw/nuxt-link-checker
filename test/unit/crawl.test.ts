@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:http'
 import { $fetch } from 'ofetch'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { crawlFetch, getLinkResponse } from '../../src/runtime/shared/crawl'
+import { crawlFetch, getLinkResponse, setLinkResponse } from '../../src/runtime/shared/crawl'
 import { inspect } from '../../src/runtime/shared/inspect'
 import RuleNoErrorResponse from '../../src/runtime/shared/inspections/no-error-response'
 import RuleRedirects from '../../src/runtime/shared/redirects'
@@ -204,16 +204,66 @@ describe('getLinkResponse on own-site absolute links', () => {
 
   it.each([
     'https://other.com/missing-ext',
+    'https:/other.com/missing-single-slash-ext',
     'https://blog.mysite.com/missing-sub',
     'https://mysite.com.evil.com/missing-spoof',
-  ])('still mocks external link %s as 200 when fetchRemoteUrls is false', async (link) => {
+  ])('still mocks external link %s as 200 without calling fetch when fetchRemoteUrls is false', async (link) => {
+    let called = false
     const res = await getLinkResponse({
       link,
       siteUrl: 'https://mysite.com',
       baseURL,
       fetchRemoteUrls: false,
+      fetch: Object.assign(async () => {
+        called = true
+        throw new Error('fetch should not be called for remote URLs when fetchRemoteUrls is false')
+      }, { raw: async () => {
+        called = true
+        throw new Error('fetch.raw should not be called for remote URLs when fetchRemoteUrls is false')
+      } }) as any,
       isInStorage: () => false,
     })
+    expect(called).toBe(false)
     expect(res?.status).toBe(200)
+  })
+
+  it('normalizes parent path segments on own-site URLs before storage checks', async () => {
+    const storagePaths: string[] = []
+    await getLinkResponse({
+      link: 'https://mysite.com/../../package.json',
+      siteUrl: 'https://mysite.com',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: (path) => {
+        storagePaths.push(path)
+        return false
+      },
+    })
+    expect(storagePaths).toEqual(['/package.json'])
+  })
+
+  it('maps own-site links to prerendered app routes only within appBaseURL', async () => {
+    setLinkResponse('/app-guide', Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Prerendered': '1' } }))
+
+    const inBase = await getLinkResponse({
+      link: 'https://mysite.com/docs/app-guide',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(inBase?.status).toBe(200)
+    expect(inBase?.headers).toMatchObject({ 'X-Prerendered': '1' })
+
+    const outsideBase = await getLinkResponse({
+      link: 'https://mysite.com/app-guide',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(outsideBase?.status).toBe(404)
   })
 })

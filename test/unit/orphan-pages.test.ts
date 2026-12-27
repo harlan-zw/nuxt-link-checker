@@ -106,14 +106,22 @@ describe('findOrphanPages', () => {
     expect(findOrphanPages(payloads, { siteUrl: 'https://mysite.com' })).toEqual(['/orphan'])
   })
 
-  it('handles non-root app baseURL', () => {
+  it('handles non-root app baseURL without collapsing distinct routes or matching links outside the base', () => {
     const payloads = [
-      page('/', ['/docs/guide']),
+      page('/', ['/docs/guide', '/outside-only', 'https://mysite.com/docs/blog/post']),
       page('/guide', ['/docs/']),
+      page('/docs/guide', ['/docs/']),
+      page('/outside-only', ['/docs/']),
+      page('/blog/post', ['sibling']),
+      page('/blog/sibling', []),
       page('/unlinked', []),
     ]
 
-    expect(findOrphanPages(payloads, { baseURL: '/docs/' })).toEqual(['/unlinked'])
+    expect(findOrphanPages(payloads, { baseURL: '/docs/', siteUrl: 'https://mysite.com' })).toEqual([
+      '/docs/guide',
+      '/outside-only',
+      '/unlinked',
+    ])
   })
 })
 
@@ -173,5 +181,17 @@ describe('generateReports with orphan pages', () => {
 
     const html = await storage.getItem<string>('link-checker-report.html')
     expect(html).not.toContain('Orphan Pages')
+  })
+
+  it('preserves dollar signs in HTML reports and backticks in Markdown reports', async () => {
+    const { storage, ctx } = createContext(['/price/$&-deal', '/post/`code`'])
+    await generateReports([], ctx)
+
+    const html = await storage.getItem<string>('link-checker-report.html')
+    expect(html).toContain('/price/$&amp;-deal')
+    expect(html).not.toContain('<!-- REPORT -->')
+
+    const markdown = await storage.getItem<string>('link-checker-report.md')
+    expect(markdown).toContain('- `` /post/`code` ``')
   })
 })
