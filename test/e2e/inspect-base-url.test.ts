@@ -72,7 +72,7 @@ describe('development inspection beneath an app base URL', async () => {
     ])
   })
 
-  it('resolves document-relative links against the public base URL in DevTools', async () => {
+  it('resolves document-relative links and their fixes against the public base URL in DevTools', async () => {
     const origin = url('/')
     const response = await fetch(new URL('/site/__link-checker__/inspect', origin), {
       method: 'POST',
@@ -85,12 +85,30 @@ describe('development inspection beneath an app base URL', async () => {
     })
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual([
-      expect.objectContaining({
-        link: 'about',
-        error: [],
-        warning: expect.arrayContaining([expect.objectContaining({ name: 'no-baseless' })]),
+    const [result] = await response.json()
+    expect(result).toEqual(expect.objectContaining({
+      link: 'about',
+      fix: '/site/about',
+      error: [],
+      warning: expect.arrayContaining([expect.objectContaining({
+        name: 'no-baseless',
+        fix: '/site/about',
+      })]),
+    }))
+
+    // applying the proposed fix must produce a valid link under the app base URL
+    const fixedResponse = await fetch(new URL('/site/__link-checker__/inspect', origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        path: '/',
+        ids: [],
+        tasks: [{ link: result.fix, textContent: 'About page', paths: [] }],
       }),
+    })
+    expect(fixedResponse.status).toBe(200)
+    expect(await fixedResponse.json()).toEqual([
+      expect.objectContaining({ link: '/site/about', passes: true, error: [] }),
     ])
   })
 })

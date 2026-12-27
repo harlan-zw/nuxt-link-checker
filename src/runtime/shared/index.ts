@@ -1,7 +1,7 @@
 import { getLinkResponse } from './crawl'
 import { generateFileLinkDiff, generateFileLinkPreviews, lruFsCache } from './diff'
 import { inspect } from './inspect'
-import { hasConfiguredFileExtension, isNonFetchableLink, stripAppBase } from './inspections/util'
+import { hasConfiguredFileExtension, isNonFetchableLink, prefixAppBase, stripAppBase } from './inspections/util'
 import { createPublicDirectoryIndexLookup, isLinkToPublicDirectoryIndex } from './public-dir'
 import { resolveSourceFilePaths } from './source-files'
 
@@ -15,6 +15,7 @@ export {
   isLinkToPublicDirectoryIndex,
   isNonFetchableLink,
   lruFsCache,
+  prefixAppBase,
   resolveSourceFilePaths,
   stripAppBase,
 }

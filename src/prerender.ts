@@ -583,7 +583,7 @@ async function processRouteLinks(
       const report = inspect({
         ids: linkMap[route]!.ids,
         role,
-        fromPath: route,
+        fromPath: prefixAppBase(route, appBaseURL),
         pageSearch: pageSearcher,
         siteConfig,
         link,

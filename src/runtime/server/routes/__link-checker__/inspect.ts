@@ -8,7 +8,7 @@ import { hasProtocol, parseURL } from 'ufo'
 // @ts-expect-error untyped
 import sourceFiles from '#nuxt-link-checker/source-files.mjs'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveSourceFilePaths, stripAppBase } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, prefixAppBase, resolveSourceFilePaths, stripAppBase } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -111,9 +111,11 @@ export default defineEventHandler(async (e) => {
   })
   const { tasks, ids, path } = parseInspectRequestBody(await readBody(e))
   const runtimeConfig = useRuntimeConfig().public['nuxt-link-checker'] || {} as any
+  const appFromPath = fixSlashes(false, path ?? '/')
   const partialCtx = {
     ids,
-    fromPath: fixSlashes(false, path ?? '/'),
+    // public page URL (including appBaseURL) so no-baseless fixes and same-page hash checks match the crawler
+    fromPath: prefixAppBase(appFromPath, appBaseURL),
     siteConfig: getSiteConfig(e),
     isPublicDirectoryIndex: createPublicDirectoryIndexLookup(runtimeConfig.publicDir),
   } as const
@@ -137,8 +139,8 @@ export default defineEventHandler(async (e) => {
         fetch: localFetch,
         appBaseURL,
         siteUrl: partialCtx.siteConfig.url,
-        // the same page path the rules get, so the fetch and the no-baseless fix agree
-        fromPath: partialCtx.fromPath,
+        // getLinkResponse prefixes fromPath with appBaseURL so the fetch and the no-baseless fix resolve against the same public page URL
+        fromPath: appFromPath,
         trailingSlash: partialCtx.siteConfig.trailingSlash,
         // the dev server fetch does not return public directory indexes, so look on disk as the build scan does
         isInStorage(path) {
