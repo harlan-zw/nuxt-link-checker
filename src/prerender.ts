@@ -78,29 +78,24 @@ export function findOrphanPages(
 
   for (const [fromRoute, payload] of payloads) {
     const fromNormalized = normalizeAppRoutePath(fromRoute)
+    // Resolve every link against the page's public URL before mapping back into appBaseURL
+    // so document-relative hops like `../site/about` or `../escaped` match browser resolution.
+    const publicFromRoute = baseURL && baseURL !== '/' ? withBase(fromRoute, baseURL) : fromRoute
     for (const { link } of payload.links || []) {
       const trimmed = link.trim()
       if (!trimmed || isNonFetchableLink(trimmed))
         continue
 
-      let appTarget: string | null
-      const ownSitePath = resolveOwnSiteLink(trimmed, siteUrl)
+      let publicTarget = resolveDocumentRelativeLink(trimmed, publicFromRoute, trailingSlash)
+      const ownSitePath = resolveOwnSiteLink(publicTarget, siteUrl)
       if (ownSitePath !== null) {
-        // own-site absolute links use public paths, so map into appBaseURL only when inside it
-        appTarget = stripAppBase(ownSitePath, baseURL)
+        publicTarget = ownSitePath
       }
-      else if (hasProtocol(trimmed, { acceptRelative: true })) {
+      else if (hasProtocol(publicTarget, { acceptRelative: true })) {
         continue
       }
-      else if (trimmed.startsWith('/')) {
-        // root-relative links use public paths, so map into appBaseURL only when inside it
-        appTarget = stripAppBase(trimmed.split('#')[0]!, baseURL)
-      }
-      else {
-        // document-relative links resolve against the already app-relative route key
-        appTarget = resolveDocumentRelativeLink(trimmed, fromRoute, trailingSlash)
-      }
 
+      const appTarget = stripAppBase(publicTarget.split('#')[0]!, baseURL)
       if (appTarget === null)
         continue
       const targetNormalized = normalizeAppRoutePath(appTarget)

@@ -38,6 +38,7 @@ describe('development inspection beneath an app base URL', async () => {
     const origin = url('/')
     const ownMissing = new URL('/site/missing', origin).href
     const ownValid = new URL('/site/about', origin).href
+    const ownOutsideBase = new URL('/about', origin).href
 
     const response = await fetch(new URL('/site/__link-checker__/inspect', origin), {
       method: 'POST',
@@ -45,7 +46,7 @@ describe('development inspection beneath an app base URL', async () => {
       body: JSON.stringify({
         path: '/about',
         ids: [],
-        tasks: [ownValid, ownMissing].map(link => ({ link, textContent: 'Destination page', paths: [] })),
+        tasks: [ownValid, ownMissing, ownOutsideBase].map(link => ({ link, textContent: 'Destination page', paths: [] })),
       }),
     })
 
@@ -58,6 +59,12 @@ describe('development inspection beneath an app base URL', async () => {
       }),
       expect.objectContaining({
         link: ownMissing,
+        passes: false,
+        error: expect.arrayContaining([expect.objectContaining({ name: 'no-error-response', message: expect.stringContaining('404') })]),
+        warning: expect.arrayContaining([expect.objectContaining({ name: 'absolute-site-urls' })]),
+      }),
+      expect.objectContaining({
+        link: ownOutsideBase,
         passes: false,
         error: expect.arrayContaining([expect.objectContaining({ name: 'no-error-response', message: expect.stringContaining('404') })]),
         warning: expect.arrayContaining([expect.objectContaining({ name: 'absolute-site-urls' })]),

@@ -112,13 +112,18 @@ describe('findOrphanPages', () => {
       page('/guide', ['/docs/']),
       page('/docs/guide', ['/docs/']),
       page('/outside-only', ['/docs/']),
+      page('/chapter', ['../docs/about', '../escaped']),
+      page('/about', []),
+      page('/escaped', []),
       page('/blog/post', ['sibling']),
       page('/blog/sibling', []),
       page('/unlinked', []),
     ]
 
     expect(findOrphanPages(payloads, { baseURL: '/docs/', siteUrl: 'https://mysite.com' })).toEqual([
+      '/chapter',
       '/docs/guide',
+      '/escaped',
       '/outside-only',
       '/unlinked',
     ])

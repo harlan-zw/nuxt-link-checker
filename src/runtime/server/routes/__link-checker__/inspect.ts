@@ -4,11 +4,11 @@ import { fixSlashes } from 'nuxt-site-config/urls'
 import { createError, defineEventHandler, readBody, serverFetch, useRuntimeConfig } from 'nuxt/server'
 import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
-import { hasProtocol, parseURL, withoutBase } from 'ufo'
+import { hasProtocol, parseURL } from 'ufo'
 // @ts-expect-error untyped
 import sourceFiles from '#nuxt-link-checker/source-files.mjs'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveSourceFilePaths } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveSourceFilePaths, stripAppBase } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -99,9 +99,15 @@ function parseInspectRequestBody(body: unknown): InspectRequestBody {
 export default defineEventHandler(async (e) => {
   const appBaseURL = useRuntimeConfig().app.baseURL
   const localFetch = createFetch({
-    fetch: (input, init) => typeof input === 'string' && input.startsWith('/')
-      ? serverFetch(e, withoutBase(input, appBaseURL), init)
-      : globalThis.fetch(input, init),
+    fetch: (input, init) => {
+      if (typeof input === 'string' && input.startsWith('/')) {
+        const appPath = stripAppBase(input, appBaseURL)
+        if (appPath === null)
+          return Promise.resolve(new Response(null, { status: 404, statusText: 'Not Found' }))
+        return serverFetch(e, appPath, init)
+      }
+      return globalThis.fetch(input, init)
+    },
   })
   const { tasks, ids, path } = parseInspectRequestBody(await readBody(e))
   const runtimeConfig = useRuntimeConfig().public['nuxt-link-checker'] || {} as any
