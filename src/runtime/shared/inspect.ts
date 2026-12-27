@@ -14,6 +14,7 @@ import RuleNoUnderscores from './inspections/no-underscores.ts'
 import RuleNoUppercaseChars from './inspections/no-uppercase-chars.ts'
 import RuleNoWhitespace from './inspections/no-whitespace.ts'
 import RuleTrailingSlash from './inspections/trailing-slash.ts'
+import { foldWwwHost } from './inspections/util.ts'
 import RuleRedirects from './redirects.ts'
 
 export const AllInspections = [
@@ -38,11 +39,6 @@ export function inspect(ctx: Pick<Required<RuleTestContext>, 'link'> & Omit<Part
   rules = rules || AllInspections
   const res: Partial<LinkInspectionResult> = { error: [], warning: [], fix: ctx.link, link: ctx.link }
   let link = ctx.link
-  // Fold www so a link to the site's other host variant (www↔apex) is treated as
-  // internal, not skipped as external by the internal-only rules below.
-  const foldWww = (host: string | false | undefined | null): string => {
-    return (host || '').replace(/^www\./i, '')
-  }
   const siteConfigHost = ctx.siteConfig?.url && parseURL(ctx.siteConfig.url).host
   // the original link decides which rules apply, so a fix to another host does not skip the internal-only rules
   const originalHost = parseURL(link).host
@@ -54,7 +50,7 @@ export function inspect(ctx: Pick<Required<RuleTestContext>, 'link'> & Omit<Part
     const url = parseURL(link)
     const isFakeAbsolute = link.startsWith('//') && !link.includes('.')
     const hasNonHttpProtocol = hasProtocol(link) && !link.startsWith('http')
-    const isExternalLink = hasNonHttpProtocol || (originalHost && foldWww(originalHost) !== foldWww(siteConfigHost) && !isFakeAbsolute)
+    const isExternalLink = hasNonHttpProtocol || (originalHost && foldWwwHost(originalHost) !== foldWwwHost(siteConfigHost) && !isFakeAbsolute)
     if (!rule.externalLinks && isExternalLink) {
       continue
     }

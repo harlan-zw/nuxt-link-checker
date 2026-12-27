@@ -129,6 +129,7 @@ export default defineEventHandler(async (e) => {
         timeout: runtimeConfig.fetchTimeout,
         fetchRemoteUrls: runtimeConfig.fetchRemoteUrls,
         fetch: localFetch,
+        siteUrl: partialCtx.siteConfig.url,
         // the same page path the rules get, so the fetch and the no-baseless fix agree
         fromPath: partialCtx.fromPath,
         trailingSlash: partialCtx.siteConfig.trailingSlash,

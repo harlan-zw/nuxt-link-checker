@@ -33,4 +33,35 @@ describe('development inspection beneath an app base URL', async () => {
       }),
     ])
   })
+
+  it('checks own-site absolute links locally when fetchRemoteUrls is false', async () => {
+    const origin = url('/')
+    const ownMissing = new URL('/site/missing', origin).href
+    const ownValid = new URL('/site/about', origin).href
+
+    const response = await fetch(new URL('/site/__link-checker__/inspect', origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        path: '/about',
+        ids: [],
+        tasks: [ownValid, ownMissing].map(link => ({ link, textContent: 'Destination page', paths: [] })),
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([
+      expect.objectContaining({
+        link: ownValid,
+        error: [],
+        warning: expect.arrayContaining([expect.objectContaining({ name: 'absolute-site-urls' })]),
+      }),
+      expect.objectContaining({
+        link: ownMissing,
+        passes: false,
+        error: expect.arrayContaining([expect.objectContaining({ name: 'no-error-response', message: expect.stringContaining('404') })]),
+        warning: expect.arrayContaining([expect.objectContaining({ name: 'absolute-site-urls' })]),
+      }),
+    ])
+  })
 })

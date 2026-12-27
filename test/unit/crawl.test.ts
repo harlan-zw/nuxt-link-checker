@@ -133,3 +133,87 @@ describe('getLinkResponse on a document-relative link', () => {
     expect(await resolvedPath('child', '/docs/intro', true)).toEqual(['/docs/intro/child'])
   })
 })
+
+describe('getLinkResponse on own-site absolute links', () => {
+  it('fetches own-site absolute links locally even when fetchRemoteUrls is false', async () => {
+    const missing = await getLinkResponse({
+      link: 'https://mysite.com/missing-own-site',
+      siteUrl: 'https://mysite.com',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(missing?.status).toBe(404)
+
+    const ok = await getLinkResponse({
+      link: 'https://mysite.com/ok#section',
+      siteUrl: 'https://mysite.com',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(ok?.status).toBe(200)
+  })
+
+  it.each([
+    ['www to apex', 'https://www.mysite.com/missing-www', 'https://mysite.com'],
+    ['apex to www', 'http://mysite.com/missing-apex', 'https://www.mysite.com/'],
+    ['uppercase host', 'HTTPS://WWW.MYSITE.COM/missing-upper', 'https://mysite.com'],
+    ['protocol-relative', '//mysite.com/missing-proto-rel', 'https://mysite.com'],
+    ['protocol-relative www', '//www.mysite.com/missing-proto-www', 'https://mysite.com'],
+  ])('matches own-site host (%s) and checks locally', async (_label, link, siteUrl) => {
+    const res = await getLinkResponse({
+      link,
+      siteUrl,
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(res?.status).toBe(404)
+  })
+
+  it('preserves query strings and checks storage for own-site links', async () => {
+    const storagePaths: string[] = []
+    const asset = await getLinkResponse({
+      link: 'https://mysite.com/files/doc.pdf?v=2',
+      siteUrl: 'https://mysite.com',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: (path) => {
+        storagePaths.push(path)
+        return path === '/files/doc.pdf?v=2'
+      },
+    })
+    expect(storagePaths).toEqual(['/files/doc.pdf?v=2'])
+    expect(asset?.status).toBe(200)
+
+    const rootPaths: string[] = []
+    const root = await getLinkResponse({
+      link: 'https://mysite.com',
+      siteUrl: 'https://mysite.com',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: (path) => {
+        rootPaths.push(path)
+        return path === '/'
+      },
+    })
+    expect(rootPaths).toEqual(['/'])
+    expect(root?.status).toBe(200)
+  })
+
+  it.each([
+    'https://other.com/missing-ext',
+    'https://blog.mysite.com/missing-sub',
+    'https://mysite.com.evil.com/missing-spoof',
+  ])('still mocks external link %s as 200 when fetchRemoteUrls is false', async (link) => {
+    const res = await getLinkResponse({
+      link,
+      siteUrl: 'https://mysite.com',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(res?.status).toBe(200)
+  })
+})

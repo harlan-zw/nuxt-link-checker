@@ -1,6 +1,8 @@
 import type { $Fetch } from 'ofetch'
 import { $fetch } from 'ofetch'
-import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink } from './inspections/util.ts'
+import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink } from './inspections/util.ts'
+
+const ABSOLUTE_HTTP_RE = /^(?:https?:)?\/\//i
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -31,6 +33,8 @@ export interface GetLinkResponseOptions {
   /** Whether the page URL ends with a slash, which decides the directory a document-relative link resolves against. */
   trailingSlash?: boolean
   baseURL?: string
+  /** Site URL used to detect absolute links targeting the site's own host and check them locally. */
+  siteUrl?: string
   timeout?: number
   fetchRemoteUrls?: boolean
   fetch?: $Fetch
@@ -38,13 +42,17 @@ export interface GetLinkResponseOptions {
   isInStorage: (path: string) => boolean
 }
 
-export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
+export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, siteUrl, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
   // a browser resolves a document-relative link against the page URL, not the site root
   if (fromPath !== undefined)
     link = resolveDocumentRelativeLink(link, fromPath, trailingSlash)
   // if the link has an anchor on it, do the request without the anchor
   if (link.includes('#') && !link.startsWith('#'))
     link = link.split('#')[0]!
+  // resolve absolute links targeting the site's own host to their internal path so they are checked locally
+  const ownSitePath = resolveOwnSiteLink(link, siteUrl)
+  if (ownSitePath !== null)
+    link = ownSitePath
   link = safeDecodeURI(link)
   if (link in responses) {
     return responses[link]!
@@ -57,9 +65,8 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
     responses[link] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
     return responses[link]!
   }
-  // handle absolute links
-  if (link.startsWith('http') || link.startsWith('//')) {
-    // TODO check they don't include the site URL
+  // handle external absolute links
+  if (ABSOLUTE_HTTP_RE.test(link)) {
     responses[link] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
     return responses[link]!
   }
