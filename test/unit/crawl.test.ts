@@ -265,5 +265,31 @@ describe('getLinkResponse on own-site absolute links', () => {
       isInStorage: () => false,
     })
     expect(outsideBase?.status).toBe(404)
+
+    const relativeInBase = await getLinkResponse({
+      link: 'app-guide',
+      fromPath: '/',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(relativeInBase?.status).toBe(200)
+    expect(relativeInBase?.headers).toMatchObject({ 'X-Prerendered': '1' })
+
+    const prefixedStoragePaths: string[] = []
+    await getLinkResponse({
+      link: 'sibling',
+      fromPath: '/docs/chapter',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: (path) => {
+        prefixedStoragePaths.push(path)
+        return true
+      },
+    })
+    expect(prefixedStoragePaths).toEqual(['/docs/sibling'])
   })
 })

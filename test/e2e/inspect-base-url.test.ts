@@ -71,4 +71,26 @@ describe('development inspection beneath an app base URL', async () => {
       }),
     ])
   })
+
+  it('resolves document-relative links against the public base URL in DevTools', async () => {
+    const origin = url('/')
+    const response = await fetch(new URL('/site/__link-checker__/inspect', origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        path: '/',
+        ids: [],
+        tasks: [{ link: 'about', textContent: 'About page', paths: [] }],
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([
+      expect.objectContaining({
+        link: 'about',
+        error: [],
+        warning: expect.arrayContaining([expect.objectContaining({ name: 'no-baseless' })]),
+      }),
+    ])
+  })
 })

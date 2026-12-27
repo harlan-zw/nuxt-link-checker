@@ -59,6 +59,19 @@ export function resolveOwnSiteLink(link: string, siteUrl?: string): string | nul
 }
 
 /**
+ * Prefix an app-relative route key with `appBaseURL` to get its public URL path,
+ * even when `appRoute` already starts with the same prefix (e.g. `/docs/chapter` under `/docs/` -> `/docs/docs/chapter`).
+ */
+export function prefixAppBase(appRoute: string, appBaseURL?: string): string {
+  if (!appBaseURL || appBaseURL === '/')
+    return appRoute
+  const normalizedBase = withoutTrailingSlash(appBaseURL)
+  if (!normalizedBase || normalizedBase === '/')
+    return appRoute
+  return appRoute === '/' ? `${normalizedBase}/` : `${normalizedBase}${appRoute}`
+}
+
+/**
  * Map a public site-relative path (optionally with a query string) to an app-relative route key
  * under `appBaseURL`. Returns `null` when `appBaseURL` is non-root and `path` lies outside it.
  */

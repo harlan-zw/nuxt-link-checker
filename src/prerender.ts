@@ -20,7 +20,7 @@ import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
-import { isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './runtime/shared/inspections/util.ts'
+import { isNonFetchableLink, isRedirectStatus, prefixAppBase, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './runtime/shared/inspections/util.ts'
 import { createPublicAssetLookup, createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
@@ -79,8 +79,8 @@ export function findOrphanPages(
   for (const [fromRoute, payload] of payloads) {
     const fromNormalized = normalizeAppRoutePath(fromRoute)
     // Resolve every link against the page's public URL before mapping back into appBaseURL
-    // so document-relative hops like `../site/about` or `../escaped` match browser resolution.
-    const publicFromRoute = baseURL && baseURL !== '/' ? withBase(fromRoute, baseURL) : fromRoute
+    // so document-relative hops like `../site/about`, `../escaped`, or `sibling` on `/docs/chapter` match browser resolution.
+    const publicFromRoute = prefixAppBase(fromRoute, baseURL)
     for (const { link } of payload.links || []) {
       const trimmed = link.trim()
       if (!trimmed || isNonFetchableLink(trimmed))

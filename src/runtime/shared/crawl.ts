@@ -1,6 +1,6 @@
 import type { $Fetch } from 'ofetch'
 import { $fetch } from 'ofetch'
-import { isHttpOrProtocolRelativeLink, isNonFetchableLink, isRedirectStatus, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './inspections/util.ts'
+import { isHttpOrProtocolRelativeLink, isNonFetchableLink, isRedirectStatus, prefixAppBase, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './inspections/util.ts'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -11,6 +11,7 @@ export interface LinkRedirect { status: number, location: string }
 export interface LinkResponse { status: number, statusText: string, headers: Record<string, any>, redirect?: LinkRedirect }
 
 const responses: Record<string, MaybePromise<LinkResponse>> = {}
+const outOfBaseResponses: Record<string, MaybePromise<LinkResponse>> = {}
 
 const MockSuccessResponse = Promise.resolve({ status: 200, statusText: 'OK', headers: {} })
 
@@ -43,55 +44,45 @@ export interface GetLinkResponseOptions {
 }
 
 export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, appBaseURL, siteUrl, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
-  // a browser resolves a document-relative link against the page URL, not the site root
+  // a browser resolves a document-relative link against the page's public URL (including appBaseURL)
   if (fromPath !== undefined)
-    link = resolveDocumentRelativeLink(link, fromPath, trailingSlash)
+    link = resolveDocumentRelativeLink(link, prefixAppBase(fromPath, appBaseURL), trailingSlash)
   // if the link has an anchor on it, do the request without the anchor
   if (link.includes('#') && !link.startsWith('#'))
     link = link.split('#')[0]!
-  // resolve absolute links targeting the site's own host to their internal path so they are checked locally
-  const ownSitePath = resolveOwnSiteLink(link, siteUrl)
-  if (ownSitePath !== null) {
-    const fetchPath = safeDecodeURI(ownSitePath)
-    const appPath = stripAppBase(ownSitePath, appBaseURL)
-    if (appPath !== null) {
-      const routeKey = safeDecodeURI(appPath)
-      if (routeKey in responses)
-        return responses[routeKey]!
-      if (isInStorage(routeKey)) {
-        responses[routeKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
-        return responses[routeKey]!
-      }
-      responses[routeKey] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
-      return responses[routeKey]!
-    }
-    // own-site URL outside appBaseURL: never collide with app route keys in responses or public storage
-    const externalKey = safeDecodeURI(link)
-    if (externalKey in responses)
-      return responses[externalKey]!
-    responses[externalKey] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
-    return responses[externalKey]!
-  }
-  link = safeDecodeURI(link)
-  if (link in responses) {
-    return responses[link]!
-  }
-  // an anchor without an href has nothing to fetch
+  // an anchor without an href or a non-fetchable scheme has nothing to fetch
   if (!link || isNonFetchableLink(link)) {
     return null
   }
-  if (isInStorage(link)) {
-    responses[link] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
-    return responses[link]!
+  // resolve absolute links targeting the site's own host to their public path; gate all other external links
+  const ownSitePath = resolveOwnSiteLink(link, siteUrl)
+  if (ownSitePath === null && isHttpOrProtocolRelativeLink(link)) {
+    const externalKey = safeDecodeURI(link)
+    if (externalKey in responses)
+      return responses[externalKey]!
+    responses[externalKey] = fetchRemoteUrls ? crawlFetch(externalKey, { timeout, baseURL, fetch }) : MockSuccessResponse
+    return responses[externalKey]!
   }
-  // handle external absolute links
-  if (isHttpOrProtocolRelativeLink(link)) {
-    responses[link] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
-    return responses[link]!
+
+  const publicPath = ownSitePath ?? link
+  const fetchPath = safeDecodeURI(publicPath)
+  const appPath = stripAppBase(publicPath, appBaseURL)
+  if (appPath !== null) {
+    const routeKey = safeDecodeURI(appPath)
+    if (routeKey in responses)
+      return responses[routeKey]!
+    if (isInStorage(routeKey)) {
+      responses[routeKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
+      return responses[routeKey]!
+    }
+    responses[routeKey] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
+    return responses[routeKey]!
   }
-  // relative link in dev?
-  responses[link] = crawlFetch(link, { timeout, baseURL, fetch })
-  return responses[link]!
+  // internal path outside appBaseURL: never collide with app route keys in responses or public storage
+  if (fetchPath in outOfBaseResponses)
+    return outOfBaseResponses[fetchPath]!
+  outOfBaseResponses[fetchPath] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
+  return outOfBaseResponses[fetchPath]!
 }
 
 export function setLinkResponse(link: string, response: Promise<LinkResponse>): void {
