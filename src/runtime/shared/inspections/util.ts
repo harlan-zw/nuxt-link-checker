@@ -76,14 +76,18 @@ export function prefixAppBase(appRoute: string, appBaseURL?: string): string {
  * under `appBaseURL`. Returns `null` when `appBaseURL` is non-root and `path` lies outside it.
  */
 export function stripAppBase(path: string, appBaseURL?: string): string | null {
+  const queryStart = path.indexOf('?')
+  const rawPathname = queryStart === -1 ? path : path.slice(0, queryStart)
+  const search = queryStart === -1 ? '' : path.slice(queryStart)
+  // Normalize root-relative dot segments (e.g. `/tmp/../site/about` -> `/site/about`) before checking appBaseURL.
+  const pathname = rawPathname.startsWith('/') && rawPathname.includes('/.')
+    ? removeDotSegments(rawPathname).replace(/^\/{2,}/, '/')
+    : rawPathname
   if (!appBaseURL || appBaseURL === '/')
-    return path
+    return `${pathname}${search}`
   const normalizedBase = withoutTrailingSlash(appBaseURL)
   if (!normalizedBase || normalizedBase === '/')
-    return path
-  const queryStart = path.indexOf('?')
-  const pathname = queryStart === -1 ? path : path.slice(0, queryStart)
-  const search = queryStart === -1 ? '' : path.slice(queryStart)
+    return `${pathname}${search}`
   if (pathname !== normalizedBase && !pathname.startsWith(`${normalizedBase}/`))
     return null
   return `${pathname.slice(normalizedBase.length) || '/'}${search}`

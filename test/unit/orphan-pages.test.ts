@@ -107,9 +107,12 @@ describe('findOrphanPages', () => {
   })
 
   it('handles non-root app baseURL without collapsing distinct routes or matching links outside the base', () => {
+    const urlFilter = createFilter({ exclude: ['/docs/legal'] })
     const payloads = [
-      page('/', ['/docs/guide', '/outside-only', 'https://mysite.com/docs/blog/post']),
+      page('/', ['/docs/guide', '/tmp/../docs/dot-linked', '/outside-only', 'https://mysite.com/docs/blog/post']),
       page('/guide', ['/docs/']),
+      page('/dot-linked', ['/docs/']),
+      page('/legal', []),
       page('/docs/guide', ['/docs/']),
       page('/docs/chapter', ['sibling']),
       page('/docs/sibling', []),
@@ -123,7 +126,7 @@ describe('findOrphanPages', () => {
       page('/unlinked', []),
     ]
 
-    expect(findOrphanPages(payloads, { baseURL: '/docs/', siteUrl: 'https://mysite.com' })).toEqual([
+    expect(findOrphanPages(payloads, { baseURL: '/docs/', siteUrl: 'https://mysite.com', urlFilter })).toEqual([
       '/chapter',
       '/docs/chapter',
       '/docs/guide',
@@ -193,15 +196,17 @@ describe('generateReports with orphan pages', () => {
     expect(html).not.toContain('Orphan Pages')
   })
 
-  it('preserves dollar signs in HTML reports and backticks in Markdown reports', async () => {
-    const { storage, ctx } = createContext(['/price/$&-deal', '/post/`code`'])
+  it('preserves dollar signs in HTML reports, encodes line breaks and backticks in Markdown, and prefixes baseURL on HTML orphan links', async () => {
+    const { storage, ctx } = createContext(['/price/$&-deal', '/post/`code`', '/line\n\nbreak'])
+    ctx.baseURL = '/docs/'
     await generateReports([], ctx)
 
     const html = await storage.getItem<string>('link-checker-report.html')
-    expect(html).toContain('/price/$&amp;-deal')
+    expect(html).toContain('href="/docs/price/$&amp;-deal"')
     expect(html).not.toContain('<!-- REPORT -->')
 
     const markdown = await storage.getItem<string>('link-checker-report.md')
     expect(markdown).toContain('- `` /post/`code` ``')
+    expect(markdown).toContain('- `/line%0A%0Abreak`')
   })
 })

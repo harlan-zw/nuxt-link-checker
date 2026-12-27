@@ -291,5 +291,44 @@ describe('getLinkResponse on own-site absolute links', () => {
       },
     })
     expect(prefixedStoragePaths).toEqual(['/docs/sibling'])
+
+    const dotNormalized = await getLinkResponse({
+      link: '/tmp/../docs/app-guide',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(dotNormalized?.status).toBe(200)
+    expect(dotNormalized?.headers).toMatchObject({ 'X-Prerendered': '1' })
+  })
+
+  it('preserves reserved percent-escapes in local fetches without double-encoding', async () => {
+    const requestedUrls: string[] = []
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async (url: string) => {
+        requestedUrls.push(url)
+        return { status: 200, statusText: 'OK', headers: {} }
+      },
+    }) as any
+
+    await getLinkResponse({
+      link: 'https://mysite.com/docs/search?q=a%26b',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    await getLinkResponse({
+      link: 'https://mysite.com/outside-search?q=a%26b',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+
+    expect(requestedUrls).toEqual(['/docs/search?q=a%26b', '/outside-search?q=a%26b'])
   })
 })

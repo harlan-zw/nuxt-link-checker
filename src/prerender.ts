@@ -111,7 +111,7 @@ export function findOrphanPages(
       const normalized = normalizeAppRoutePath(route)
       if (EXCLUDED_ORPHAN_ROUTES.has(normalized.toLowerCase()))
         return false
-      if (urlFilter && !urlFilter(route))
+      if (urlFilter && (!urlFilter(route) || (baseURL && baseURL !== '/' && !urlFilter(prefixAppBase(route, baseURL)))))
         return false
       return !inboundTargets.has(normalized)
     })
@@ -416,6 +416,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
         totalRoutes: payloads.length,
         routeFileMap,
         orphanPages,
+        baseURL,
       } satisfies InspectionContext
       const { allReports, errorCount } = await runInspections(payloads, inspectionCtx).finally(() => prerenderClient?.close())
 
@@ -543,13 +544,17 @@ async function processRouteLinks(
 ): Promise<Partial<LinkInspectionResult>[]> {
   const { urlFilter, config, nuxt, siteConfig, pageSearcher } = context
   const publicDir = resolve(nuxt.options.rootDir, nuxt.options.dir.public)
-  const isPublicDirectoryIndex = createPublicDirectoryIndexLookup(publicDir)
+  const appBaseURL = context.nitro.options.baseURL
+  const rawIsPublicDirectoryIndex = createPublicDirectoryIndexLookup(publicDir)
+  const isPublicDirectoryIndex = (path: string): boolean => {
+    const appPath = stripAppBase(path, appBaseURL)
+    return appPath !== null && rawIsPublicDirectoryIndex(appPath)
+  }
   // Nitro serves public/ plus layer and module publicAssets; keep every probe root-contained
   const isPublicAsset = createPublicAssetLookup([
     { dir: publicDir, baseURL: '/' },
     ...context.nitro.options.publicAssets,
   ])
-  const appBaseURL = context.nitro.options.baseURL
 
   // Process links in parallel but with controlled concurrency
   const links = payload.links || []
@@ -584,6 +589,7 @@ async function processRouteLinks(
         ids: linkMap[route]!.ids,
         role,
         fromPath: prefixAppBase(route, appBaseURL),
+        appBaseURL,
         pageSearch: pageSearcher,
         siteConfig,
         link,

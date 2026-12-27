@@ -112,12 +112,17 @@ export default defineEventHandler(async (e) => {
   const { tasks, ids, path } = parseInspectRequestBody(await readBody(e))
   const runtimeConfig = useRuntimeConfig().public['nuxt-link-checker'] || {} as any
   const appFromPath = fixSlashes(false, path ?? '/')
+  const rawIsPublicDirectoryIndex = createPublicDirectoryIndexLookup(runtimeConfig.publicDir)
   const partialCtx = {
     ids,
     // public page URL (including appBaseURL) so no-baseless fixes and same-page hash checks match the crawler
     fromPath: prefixAppBase(appFromPath, appBaseURL),
+    appBaseURL,
     siteConfig: getSiteConfig(e),
-    isPublicDirectoryIndex: createPublicDirectoryIndexLookup(runtimeConfig.publicDir),
+    isPublicDirectoryIndex: (p: string) => {
+      const appPath = stripAppBase(p, appBaseURL)
+      return appPath !== null && rawIsPublicDirectoryIndex(appPath)
+    },
   } as const
   // allow editing files to trigger a cache clear
   lruFsCache.clear()
@@ -144,7 +149,7 @@ export default defineEventHandler(async (e) => {
         trailingSlash: partialCtx.siteConfig.trailingSlash,
         // the dev server fetch does not return public directory indexes, so look on disk as the build scan does
         isInStorage(path) {
-          return isLinkToPublicDirectoryIndex(path, partialCtx.isPublicDirectoryIndex)
+          return isLinkToPublicDirectoryIndex(path, rawIsPublicDirectoryIndex)
         },
       })
       const result = inspect({

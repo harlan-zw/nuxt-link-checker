@@ -1,4 +1,5 @@
 import type { Rule } from '../../types'
+import { withoutTrailingSlash } from 'ufo'
 import { defineRule } from './util.ts'
 
 const uppercaseRe = /[A-Z]/
@@ -10,20 +11,30 @@ const queryOrHashRe = /[?#]/
 export default function RuleNoUppercaseChars(): Rule {
   return defineRule({
     id: 'no-uppercase-chars',
-    test({ report, link }) {
+    test({ report, link, appBaseURL }) {
       if (link.startsWith('#'))
         return
       const suffixIndex = link.search(queryOrHashRe)
       const path = suffixIndex === -1 ? link : link.slice(0, suffixIndex)
       const suffix = suffixIndex === -1 ? '' : link.slice(suffixIndex)
-      const parts = path.split(percentEncodedRe)
+      // Preserve a configured non-root app base prefix (e.g. `/Docs/`) so lowercasing does not break routes under it.
+      let preservedPrefix = ''
+      let checkPath = path
+      if (appBaseURL && appBaseURL !== '/') {
+        const normalizedBase = withoutTrailingSlash(appBaseURL)
+        if (normalizedBase && normalizedBase !== '/' && (path === normalizedBase || path.startsWith(`${normalizedBase}/`))) {
+          preservedPrefix = normalizedBase
+          checkPath = path.slice(normalizedBase.length)
+        }
+      }
+      const parts = checkPath.split(percentEncodedRe)
       // odd indexes are the captured percent-encoded bytes
       if (parts.some((part, i) => i % 2 === 0 && uppercaseRe.test(part))) {
         report({
           name: 'no-uppercase-chars',
           scope: 'warning',
           message: 'Links should not contain uppercase characters.',
-          fix: parts.map((part, i) => i % 2 === 0 ? part.toLowerCase() : part).join('') + suffix,
+          fix: preservedPrefix + parts.map((part, i) => i % 2 === 0 ? part.toLowerCase() : part).join('') + suffix,
           fixDescription: 'Convert to lowercase.',
         })
       }

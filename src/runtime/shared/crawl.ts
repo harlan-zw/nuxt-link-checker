@@ -65,7 +65,6 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
   }
 
   const publicPath = ownSitePath ?? link
-  const fetchPath = safeDecodeURI(publicPath)
   const appPath = stripAppBase(publicPath, appBaseURL)
   if (appPath !== null) {
     const routeKey = safeDecodeURI(appPath)
@@ -75,14 +74,15 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
       responses[routeKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
       return responses[routeKey]!
     }
-    responses[routeKey] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
+    responses[routeKey] = crawlFetch(publicPath, { timeout, baseURL, fetch })
     return responses[routeKey]!
   }
   // internal path outside appBaseURL: never collide with app route keys in responses or public storage
-  if (fetchPath in outOfBaseResponses)
-    return outOfBaseResponses[fetchPath]!
-  outOfBaseResponses[fetchPath] = crawlFetch(fetchPath, { timeout, baseURL, fetch })
-  return outOfBaseResponses[fetchPath]!
+  const outOfBaseKey = safeDecodeURI(publicPath)
+  if (outOfBaseKey in outOfBaseResponses)
+    return outOfBaseResponses[outOfBaseKey]!
+  outOfBaseResponses[outOfBaseKey] = crawlFetch(publicPath, { timeout, baseURL, fetch })
+  return outOfBaseResponses[outOfBaseKey]!
 }
 
 export function setLinkResponse(link: string, response: Promise<LinkResponse>): void {
@@ -129,13 +129,23 @@ function describeNetworkError(error: any): string {
   return deepest || error?.message || 'Network Error'
 }
 
+const PERCENT_ENCODED_RE = /(%[0-9a-f]{2})/gi
+
+/** Encode characters unsafe in a request URI without double-encoding existing percent-escapes such as `%26`. */
+function safeEncodeURI(path: string): string {
+  return path
+    .split(PERCENT_ENCODED_RE)
+    .map((part, i) => i % 2 === 1 ? part : encodeURI(part))
+    .join('')
+}
+
 export async function crawlFetch(link: string, options: { timeout?: number, baseURL?: string, fetch?: $Fetch, followRedirects?: boolean } = {}): Promise<LinkResponse & { time: number }> {
   const timeout = options.timeout || 5000
   const start = Date.now()
   const request = async (method: 'HEAD' | 'GET', redirect: RequestRedirect): Promise<LinkResponse> => {
     const timeoutController = new AbortController()
     const abortRequestTimeout = setTimeout(() => timeoutController.abort(), timeout)
-    return await (options.fetch || $fetch).raw(encodeURI(link), {
+    return await (options.fetch || $fetch).raw(safeEncodeURI(link), {
       baseURL: options.baseURL,
       method,
       redirect,

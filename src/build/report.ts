@@ -8,6 +8,7 @@ import type { ModuleOptions } from '../module'
 import type { LinkInspectionResult, RuleReport } from '../runtime/types'
 import { colors } from 'consola/utils'
 import { relative, resolve } from 'pathe'
+import { prefixAppBase } from '../runtime/shared/inspections/util.ts'
 import { htmlTemplate } from './template.ts'
 import { truncateString } from './util.ts'
 
@@ -38,6 +39,7 @@ export interface InspectionContext {
   isPrerenderingAllRoutes: boolean
   routeFileMap: Record<string, string>
   orphanPages?: string[]
+  baseURL?: string
 }
 
 export async function generateReports(reports: PathReport[], ctx: InspectionContext): Promise<void> {
@@ -71,6 +73,8 @@ async function generateHtmlReport(reports: PathReport[], {
   totalRoutes,
   version,
   siteConfig,
+  nitro,
+  baseURL,
   orphanPages = [],
 }: InspectionContext): Promise<string> {
   const timestamp = new Date().toLocaleString()
@@ -260,13 +264,17 @@ async function generateHtmlReport(reports: PathReport[], {
     </div>
     `
 
+  const appBaseURL = baseURL ?? nitro?.options?.baseURL
   const orphanHtml = orphanPages.length
     ? `
       <section id="orphan-pages" class="orphan-pages">
         <h2>Orphan Pages (${orphanPages.length})</h2>
         <p class="orphan-description">These prerendered pages have no inbound internal links from other prerendered pages.</p>
         <ul class="orphan-list">
-          ${orphanPages.map(route => `<li><a href="${escapeHtml(route)}">${escapeHtml(route)}</a></li>`).join('\n          ')}
+          ${orphanPages.map((route) => {
+            const href = prefixAppBase(route, appBaseURL)
+            return `<li><a href="${escapeHtml(href)}">${escapeHtml(route)}</a></li>`
+          }).join('\n          ')}
         </ul>
       </section>`
     : ''
@@ -449,16 +457,18 @@ function escapeHtml(text: string): string {
 }
 
 const BACKTICK_RUN_RE = /`+/g
+const LINE_BREAK_RE = /[\r\n]/g
 
 function formatMarkdownCodeSpan(text: string): string {
+  const sanitized = text.replace(LINE_BREAK_RE, ch => ch === '\r' ? '%0D' : '%0A')
   let maxRun = 0
-  for (const match of text.matchAll(BACKTICK_RUN_RE)) {
+  for (const match of sanitized.matchAll(BACKTICK_RUN_RE)) {
     if (match[0].length > maxRun)
       maxRun = match[0].length
   }
   const fence = '`'.repeat(maxRun + 1)
-  const needsPadding = text.startsWith('`') || text.endsWith('`') || (text.startsWith(' ') && text.endsWith(' ') && text.trim().length > 0)
-  return needsPadding ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`
+  const needsPadding = sanitized.startsWith('`') || sanitized.endsWith('`') || (sanitized.startsWith(' ') && sanitized.endsWith(' ') && sanitized.trim().length > 0)
+  return needsPadding ? `${fence} ${sanitized} ${fence}` : `${fence}${sanitized}${fence}`
 }
 
 const nonWordRe = /[^\w\s-]/g

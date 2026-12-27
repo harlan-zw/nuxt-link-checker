@@ -15,6 +15,8 @@ export interface RuleTestContext {
   textContent: string
   ids: string[]
   fromPath: string
+  /** Configured app base URL (e.g. `/Docs/`), preserved by path rules such as `no-uppercase-chars`. */
+  appBaseURL?: string
   response: any
   siteConfig: SiteConfigResolved
   pageSearch?: Fuse<{ link: string, title?: string }>
