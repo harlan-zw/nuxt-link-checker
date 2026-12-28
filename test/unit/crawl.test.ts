@@ -301,18 +301,37 @@ describe('getLinkResponse on own-site absolute links', () => {
     })
     expect(dotNormalized?.status).toBe(200)
     expect(dotNormalized?.headers).toMatchObject({ 'X-Prerendered': '1' })
+
+    const encodedDotNormalized = await getLinkResponse({
+      link: '/tmp/%2e%2e/docs/app-guide',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(encodedDotNormalized?.status).toBe(200)
+    expect(encodedDotNormalized?.headers).toMatchObject({ 'X-Prerendered': '1' })
+
+    const doubleSlashDot = await getLinkResponse({
+      link: '/tmp/..//docs/app-guide',
+      appBaseURL: '/docs/',
+      baseURL,
+      fetchRemoteUrls: false,
+      isInStorage: () => false,
+    })
+    expect(doubleSlashDot?.status).toBe(404)
   })
 
-  it('preserves reserved percent-escapes in local fetches without double-encoding', async () => {
+  it('preserves reserved percent-escapes and distinct query cache keys across local and external fetches', async () => {
     const requestedUrls: string[] = []
     const spyFetch = Object.assign(async () => ({}), {
       raw: async (url: string) => {
         requestedUrls.push(url)
-        return { status: 200, statusText: 'OK', headers: {} }
+        return { status: url.includes('%2526') ? 404 : 200, statusText: 'OK', headers: {} }
       },
     }) as any
 
-    await getLinkResponse({
+    const inBaseEncoded = await getLinkResponse({
       link: 'https://mysite.com/docs/search?q=a%26b',
       siteUrl: 'https://mysite.com',
       appBaseURL: '/docs/',
@@ -320,7 +339,15 @@ describe('getLinkResponse on own-site absolute links', () => {
       fetch: spyFetch,
       isInStorage: () => false,
     })
-    await getLinkResponse({
+    const inBaseDoubleEncoded = await getLinkResponse({
+      link: 'https://mysite.com/docs/search?q=a%2526b',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    const outBaseEncoded = await getLinkResponse({
       link: 'https://mysite.com/outside-search?q=a%26b',
       siteUrl: 'https://mysite.com',
       appBaseURL: '/docs/',
@@ -328,7 +355,33 @@ describe('getLinkResponse on own-site absolute links', () => {
       fetch: spyFetch,
       isInStorage: () => false,
     })
+    const outBaseDoubleEncoded = await getLinkResponse({
+      link: 'https://mysite.com/outside-search?q=a%2526b',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    const externalDoubleEncoded = await getLinkResponse({
+      link: 'https://other.com/search?q=a%2526b',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: true,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
 
-    expect(requestedUrls).toEqual(['/docs/search?q=a%26b', '/outside-search?q=a%26b'])
+    expect(inBaseEncoded?.status).toBe(200)
+    expect(inBaseDoubleEncoded?.status).toBe(404)
+    expect(outBaseEncoded?.status).toBe(200)
+    expect(outBaseDoubleEncoded?.status).toBe(404)
+    expect(externalDoubleEncoded?.status).toBe(404)
+    expect(requestedUrls).toEqual([
+      '/docs/search?q=a%26b',
+      '/docs/search?q=a%2526b',
+      '/outside-search?q=a%26b',
+      '/outside-search?q=a%2526b',
+      'https://other.com/search?q=a%2526b',
+    ])
   })
 })

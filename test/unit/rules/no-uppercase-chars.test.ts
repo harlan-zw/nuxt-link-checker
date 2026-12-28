@@ -1,6 +1,7 @@
 import type { RuleTestContext } from '../../../src/runtime/types'
 import { describe, expect, it } from 'vitest'
 import { inspect } from '../../../src/runtime/shared/inspect'
+import RuleAbsoluteSiteUrls from '../../../src/runtime/shared/inspections/absolute-site-urls'
 import RuleNoDocumentRelative from '../../../src/runtime/shared/inspections/no-baseless'
 import RuleNoUppercaseChars from '../../../src/runtime/shared/inspections/no-uppercase-chars'
 import { runRule } from './util'
@@ -99,5 +100,25 @@ describe('rule no-uppercase-chars', () => {
     )
     expect(chained.fix).toBe('/Docs/about')
     expect(chained.warning?.map(w => w.name)).toEqual(['no-baseless'])
+
+    const dotSegment = runRule({ link: '/tmp/../Docs/about', appBaseURL: '/Docs/' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(dotSegment.passes).toBe(true)
+
+    const dotSegmentUpper = runRule({ link: '/tmp/../Docs/About', appBaseURL: '/Docs/' } as RuleTestContext, RuleNoUppercaseChars())
+    expect(dotSegmentUpper.fix).toBe('/Docs/about')
+
+    const ownSiteClean = inspect(
+      { link: 'https://example.com/Docs/about', appBaseURL: '/Docs/', siteConfig: { url: 'https://example.com' } as any },
+      [RuleNoUppercaseChars(), RuleAbsoluteSiteUrls()],
+    )
+    expect(ownSiteClean.fix).toBe('/Docs/about')
+    expect(ownSiteClean.warning?.map(w => w.name)).toEqual(['absolute-site-urls'])
+
+    const ownSiteUpper = inspect(
+      { link: 'https://example.com/Docs/About', appBaseURL: '/Docs/', siteConfig: { url: 'https://example.com' } as any },
+      [RuleNoUppercaseChars(), RuleAbsoluteSiteUrls()],
+    )
+    expect(ownSiteUpper.fix).toBe('/Docs/about')
+    expect(ownSiteUpper.warning?.map(w => w.name)).toEqual(['no-uppercase-chars', 'absolute-site-urls'])
   })
 })

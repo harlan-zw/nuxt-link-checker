@@ -1,6 +1,6 @@
 import type { Rule } from '../../types'
 import { withoutTrailingSlash } from 'ufo'
-import { defineRule } from './util.ts'
+import { defineRule, normalizeRootPathname, parseHttpUrl } from './util.ts'
 
 const uppercaseRe = /[A-Z]/
 // percent-encoded bytes are uppercase by convention (RFC 3986) and fragments must match the element id.
@@ -17,14 +17,27 @@ export default function RuleNoUppercaseChars(): Rule {
       const suffixIndex = link.search(queryOrHashRe)
       const path = suffixIndex === -1 ? link : link.slice(0, suffixIndex)
       const suffix = suffixIndex === -1 ? '' : link.slice(suffixIndex)
-      // Preserve a configured non-root app base prefix (e.g. `/Docs/`) so lowercasing does not break routes under it.
+      // Preserve a configured non-root app base prefix (e.g. `/Docs/`) so lowercasing does not break routes under it,
+      // including on own-site absolute links and paths with dot segments (e.g. `/tmp/../Docs/about`).
       let preservedPrefix = ''
       let checkPath = path
       if (appBaseURL && appBaseURL !== '/') {
         const normalizedBase = withoutTrailingSlash(appBaseURL)
-        if (normalizedBase && normalizedBase !== '/' && (path === normalizedBase || path.startsWith(`${normalizedBase}/`))) {
-          preservedPrefix = normalizedBase
-          checkPath = path.slice(normalizedBase.length)
+        if (normalizedBase && normalizedBase !== '/') {
+          let originPrefix = ''
+          let pathname = path
+          const parsedUrl = parseHttpUrl(path)
+          if (parsedUrl) {
+            originPrefix = path.trim().startsWith('//') ? `//${parsedUrl.host}` : `${parsedUrl.protocol}//${parsedUrl.host}`
+            pathname = parsedUrl.pathname
+          }
+          else {
+            pathname = normalizeRootPathname(path)
+          }
+          if (pathname === normalizedBase || pathname.startsWith(`${normalizedBase}/`)) {
+            preservedPrefix = `${originPrefix}${normalizedBase}`
+            checkPath = pathname.slice(normalizedBase.length)
+          }
         }
       }
       const parts = checkPath.split(percentEncodedRe)

@@ -4,6 +4,8 @@ import { hasProtocol, withoutTrailingSlash } from 'ufo'
 
 const FILE_EXTENSION_RE = /\.([0-9a-z]+)$/i
 const HTTP_SCHEME_RE = /^https?:/i
+const DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
+const URL_NORMALIZE_ORIGIN = 'http://link-checker.invalid'
 
 /** Fold a leading `www.` and lowercase a host so `www.example.com` matches `example.com`. */
 export function foldWwwHost(host: string | false | undefined | null): string {
@@ -16,7 +18,8 @@ export function isHttpOrProtocolRelativeLink(link: string): boolean {
   return HTTP_SCHEME_RE.test(trimmed) || trimmed.startsWith('//')
 }
 
-function parseHttpUrl(input: string): URL | null {
+/** Parse an HTTP(S) or protocol-relative URL using WHATWG URL semantics, or return `null`. */
+export function parseHttpUrl(input: string): URL | null {
   const trimmed = input.trim()
   if (HTTP_SCHEME_RE.test(trimmed)) {
     try {
@@ -71,6 +74,18 @@ export function prefixAppBase(appRoute: string, appBaseURL?: string): string {
   return appRoute === '/' ? `${normalizedBase}/` : `${normalizedBase}${appRoute}`
 }
 
+/** Normalize root-relative dot segments (including `%2e` / `%2e%2e`) with WHATWG URL semantics. */
+export function normalizeRootPathname(rawPathname: string): string {
+  if (!rawPathname.startsWith('/') || rawPathname.startsWith('//') || !DOT_SEGMENT_RE.test(rawPathname))
+    return rawPathname
+  try {
+    return new URL(rawPathname, URL_NORMALIZE_ORIGIN).pathname
+  }
+  catch {
+    return rawPathname
+  }
+}
+
 /**
  * Map a public site-relative path (optionally with a query string) to an app-relative route key
  * under `appBaseURL`. Returns `null` when `appBaseURL` is non-root and `path` lies outside it.
@@ -79,10 +94,7 @@ export function stripAppBase(path: string, appBaseURL?: string): string | null {
   const queryStart = path.indexOf('?')
   const rawPathname = queryStart === -1 ? path : path.slice(0, queryStart)
   const search = queryStart === -1 ? '' : path.slice(queryStart)
-  // Normalize root-relative dot segments (e.g. `/tmp/../site/about` -> `/site/about`) before checking appBaseURL.
-  const pathname = rawPathname.startsWith('/') && rawPathname.includes('/.')
-    ? removeDotSegments(rawPathname).replace(/^\/{2,}/, '/')
-    : rawPathname
+  const pathname = normalizeRootPathname(rawPathname)
   if (!appBaseURL || appBaseURL === '/')
     return `${pathname}${search}`
   const normalizedBase = withoutTrailingSlash(appBaseURL)

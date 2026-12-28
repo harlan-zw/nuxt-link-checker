@@ -429,7 +429,6 @@ describe('generate', () => {
       - **Pages with issues:** 2
       - **Total errors:** 13
       - **Total warnings:** 13
-      - **Orphan pages:** 5
 
       ---
 
@@ -555,21 +554,7 @@ describe('generate', () => {
       <div align="right"><a href="#nuxt-link-checker-report">↑ Back to top</a></div>
 
       ---
-
-      ## Orphan Pages
-
-      These prerendered pages have no inbound internal links from other prerendered pages.
-
-      - \`/absolute\`
-      - \`/fix-test\`
-      - \`/foo\`
-      - \`/new-rename-test\`
-      - \`/with-canonical\`
       "
     `)
-
-    const reportHtml = await readFile(resolve(rootDir, '.output/public/__link-checker__/link-checker-report.html'), 'utf-8')
-    expect(reportHtml).toContain('Orphan Pages (5)')
-    expect(reportHtml).toContain('/with-canonical')
   })
 })

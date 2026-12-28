@@ -43,6 +43,14 @@ export interface GetLinkResponseOptions {
   isInStorage: (path: string) => boolean
 }
 
+/** Decode only the pathname for cache lookups so encoded query strings (`%26` vs `%2526`) stay distinct. */
+function normalizeCacheKey(path: string): string {
+  const queryStart = path.indexOf('?')
+  if (queryStart === -1)
+    return safeDecodeURI(path)
+  return `${safeDecodeURI(path.slice(0, queryStart))}${path.slice(queryStart)}`
+}
+
 export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, appBaseURL, siteUrl, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
   // a browser resolves a document-relative link against the page's public URL (including appBaseURL)
   if (fromPath !== undefined)
@@ -57,17 +65,16 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
   // resolve absolute links targeting the site's own host to their public path; gate all other external links
   const ownSitePath = resolveOwnSiteLink(link, siteUrl)
   if (ownSitePath === null && isHttpOrProtocolRelativeLink(link)) {
-    const externalKey = safeDecodeURI(link)
-    if (externalKey in responses)
-      return responses[externalKey]!
-    responses[externalKey] = fetchRemoteUrls ? crawlFetch(externalKey, { timeout, baseURL, fetch }) : MockSuccessResponse
-    return responses[externalKey]!
+    if (link in responses)
+      return responses[link]!
+    responses[link] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
+    return responses[link]!
   }
 
   const publicPath = ownSitePath ?? link
   const appPath = stripAppBase(publicPath, appBaseURL)
   if (appPath !== null) {
-    const routeKey = safeDecodeURI(appPath)
+    const routeKey = normalizeCacheKey(appPath)
     if (routeKey in responses)
       return responses[routeKey]!
     if (isInStorage(routeKey)) {
@@ -78,7 +85,7 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
     return responses[routeKey]!
   }
   // internal path outside appBaseURL: never collide with app route keys in responses or public storage
-  const outOfBaseKey = safeDecodeURI(publicPath)
+  const outOfBaseKey = normalizeCacheKey(publicPath)
   if (outOfBaseKey in outOfBaseResponses)
     return outOfBaseResponses[outOfBaseKey]!
   outOfBaseResponses[outOfBaseKey] = crawlFetch(publicPath, { timeout, baseURL, fetch })
