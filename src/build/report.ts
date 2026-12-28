@@ -7,8 +7,8 @@ import type { Storage } from 'unstorage'
 import type { ModuleOptions } from '../module'
 import type { LinkInspectionResult, RuleReport } from '../runtime/types'
 import { colors } from 'consola/utils'
-import { useSiteConfig } from 'nuxt-site-config/kit'
 import { relative, resolve } from 'pathe'
+import { prefixAppBase } from '../runtime/shared/inspections/util.ts'
 import { htmlTemplate } from './template.ts'
 import { truncateString } from './util.ts'
 
@@ -38,6 +38,8 @@ export interface InspectionContext {
   version?: string
   isPrerenderingAllRoutes: boolean
   routeFileMap: Record<string, string>
+  orphanPages?: string[]
+  baseURL?: string
 }
 
 export async function generateReports(reports: PathReport[], ctx: InspectionContext): Promise<void> {
@@ -70,6 +72,10 @@ async function generateHtmlReport(reports: PathReport[], {
   storageFilepath,
   totalRoutes,
   version,
+  siteConfig,
+  nitro,
+  baseURL,
+  orphanPages = [],
 }: InspectionContext): Promise<string> {
   const timestamp = new Date().toLocaleString()
   const totalErrors = reports.reduce((sum, { reports }) =>
@@ -155,6 +161,13 @@ async function generateHtmlReport(reports: PathReport[], {
           <span class="stat-label">Total warnings</span>
           <span class="stat-value warning-count">${totalWarnings}</span>
         </li>
+        ${orphanPages.length
+          ? `<li>
+          <span class="stat-icon">ℹ️</span>
+          <span class="stat-label">Orphan pages</span>
+          <span class="stat-value">${orphanPages.length}</span>
+        </li>`
+          : ''}
       </ul>
     </div>
   `
@@ -251,15 +264,30 @@ async function generateHtmlReport(reports: PathReport[], {
     </div>
     `
 
+  const appBaseURL = baseURL ?? nitro?.options?.baseURL
+  const orphanHtml = orphanPages.length
+    ? `
+      <section id="orphan-pages" class="orphan-pages">
+        <h2>Orphan Pages (${orphanPages.length})</h2>
+        <p class="orphan-description">These prerendered pages have no inbound internal links from other prerendered pages.</p>
+        <ul class="orphan-list">
+          ${orphanPages.map((route) => {
+            const href = prefixAppBase(route, appBaseURL)
+            return `<li><a href="${escapeHtml(href)}">${escapeHtml(route)}</a></li>`
+          }).join('\n          ')}
+        </ul>
+      </section>`
+    : ''
+
   const html = htmlTemplate
-    .replace('<!-- REPORT -->', `${reportMeta}\n${summary}\n${issueSummary}\n${tableOfContents}\n${reportHtml || '<div class="no-issues">All links are valid! 🎉</div>'}`)
-    .replaceAll('<!-- SiteName -->', `Link Report - ${useSiteConfig()?.name || ''}`)
+    .replace('<!-- REPORT -->', () => `${reportMeta}\n${summary}\n${issueSummary}\n${tableOfContents}\n${reportHtml || '<div class="no-issues">All links are valid! 🎉</div>'}${orphanHtml}`)
+    .replaceAll('<!-- SiteName -->', () => `Link Report - ${siteConfig?.name || ''}`)
 
   await storage.setItem('link-checker-report.html', html)
   return resolve(storageFilepath, 'link-checker-report.html')
 }
 
-async function generateMarkdownReport(reports: PathReport[], { storage, storageFilepath, totalRoutes }: InspectionContext): Promise<string> {
+async function generateMarkdownReport(reports: PathReport[], { storage, storageFilepath, totalRoutes, orphanPages = [] }: InspectionContext): Promise<string> {
   // Sort reports like a file tree (parents before children, alphabetically at each level)
   const sortedReports = [...reports].sort((a, b) => {
     const segmentsA = a.route.split('/').filter(Boolean)
@@ -295,6 +323,7 @@ async function generateMarkdownReport(reports: PathReport[], { storage, storageF
     `- **Pages with issues:** ${sortedReports.length}`,
     `- **Total errors:** ${totalErrors}`,
     `- **Total warnings:** ${totalWarnings}`,
+    ...(orphanPages.length ? [`- **Orphan pages:** ${orphanPages.length}`] : []),
     '',
     '---',
     '',
@@ -383,7 +412,18 @@ async function generateMarkdownReport(reports: PathReport[], { storage, storageF
     })
     .join('\n')
 
-  const markdown = [
+  const orphanMarkdown = orphanPages.length
+    ? [
+        '## Orphan Pages',
+        '',
+        'These prerendered pages have no inbound internal links from other prerendered pages.',
+        '',
+        ...orphanPages.map(route => `- ${formatMarkdownCodeSpan(route)}`),
+        '',
+      ].join('\n')
+    : ''
+
+  const markdownSections = [
     header,
     '## Table of Contents',
     '',
@@ -392,10 +432,43 @@ async function generateMarkdownReport(reports: PathReport[], { storage, storageF
     '---',
     '',
     reportMarkdown,
-  ].join('\n')
+  ]
+  if (orphanMarkdown) {
+    markdownSections.push(orphanMarkdown)
+  }
+
+  const markdown = markdownSections.join('\n')
 
   await storage.setItem('link-checker-report.md', markdown)
   return resolve(storageFilepath, 'link-checker-report.md')
+}
+
+const HTML_ESCAPE_RE = /[&<>"']/g
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  '\'': '&#39;',
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(HTML_ESCAPE_RE, ch => HTML_ESCAPE_MAP[ch]!)
+}
+
+const BACKTICK_RUN_RE = /`+/g
+const LINE_BREAK_RE = /[\r\n]/g
+
+function formatMarkdownCodeSpan(text: string): string {
+  const sanitized = text.replace(LINE_BREAK_RE, ch => ch === '\r' ? '%0D' : '%0A')
+  let maxRun = 0
+  for (const match of sanitized.matchAll(BACKTICK_RUN_RE)) {
+    if (match[0].length > maxRun)
+      maxRun = match[0].length
+  }
+  const fence = '`'.repeat(maxRun + 1)
+  const needsPadding = sanitized.startsWith('`') || sanitized.endsWith('`') || (sanitized.startsWith(' ') && sanitized.endsWith(' ') && sanitized.trim().length > 0)
+  return needsPadding ? `${fence} ${sanitized} ${fence}` : `${fence}${sanitized}${fence}`
 }
 
 const nonWordRe = /[^\w\s-]/g
