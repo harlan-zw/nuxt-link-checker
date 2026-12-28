@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net'
 import { createServer } from 'node:http'
 import { $fetch } from 'ofetch'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { crawlFetch, getLinkResponse, setLinkResponse } from '../../src/runtime/shared/crawl'
+import { crawlFetch, getLinkResponse, getResolvedLinkResponses, setLinkResponse } from '../../src/runtime/shared/crawl'
 import { inspect } from '../../src/runtime/shared/inspect'
 import RuleNoErrorResponse from '../../src/runtime/shared/inspections/no-error-response'
 import RuleRedirects from '../../src/runtime/shared/redirects'
@@ -383,5 +383,55 @@ describe('getLinkResponse on own-site absolute links', () => {
       '/outside-search?q=a%2526b',
       'https://other.com/search?q=a%2526b',
     ])
+
+    // pathname escapes (%2F vs %252F) also keep distinct cache keys, and outside-base fetches appear in debug output
+    const pathEncoded = await getLinkResponse({
+      link: 'https://mysite.com/docs/file%2Fname',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    const pathDoubleEncoded = await getLinkResponse({
+      link: 'https://mysite.com/docs/file%252Fname',
+      siteUrl: 'https://mysite.com',
+      appBaseURL: '/docs/',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(pathEncoded?.status).toBe(200)
+    expect(pathDoubleEncoded?.status).toBe(200)
+    expect(requestedUrls).toContain('/docs/file%2Fname')
+    expect(requestedUrls).toContain('/docs/file%252Fname')
+
+    const resolved = await getResolvedLinkResponses()
+    expect(resolved['/outside-search?q=a%26b']?.status).toBe(200)
+  })
+
+  it('does not follow external redirect hops from own-site links when fetchRemoteUrls is false', async () => {
+    const redirectCalls: { url: string, redirect?: string }[] = []
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async (url: string, opts: { redirect?: string }) => {
+        redirectCalls.push({ url, redirect: opts.redirect })
+        if (opts.redirect === 'follow')
+          throw new Error('should not follow external redirect when fetchRemoteUrls is false')
+        return { status: 302, statusText: 'Found', headers: { location: 'https://external.example/landing' } }
+      },
+    }) as any
+
+    const res = await getLinkResponse({
+      link: 'https://mysite.com/redirect-external',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(res).toMatchObject({
+      status: 302,
+      redirect: { status: 302, location: 'https://external.example/landing' },
+    })
+    expect(redirectCalls).toEqual([{ url: '/redirect-external', redirect: 'manual' }])
   })
 })

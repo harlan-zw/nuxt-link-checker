@@ -10,8 +10,8 @@ export interface LinkRedirect { status: number, location: string }
 /** The final response of a link, after any redirects. `redirect` is the first hop when the link redirects. */
 export interface LinkResponse { status: number, statusText: string, headers: Record<string, any>, redirect?: LinkRedirect }
 
-const responses: Record<string, MaybePromise<LinkResponse>> = {}
-const outOfBaseResponses: Record<string, MaybePromise<LinkResponse>> = {}
+const prerenderResponses: Record<string, MaybePromise<LinkResponse>> = {}
+const fetchedResponses: Record<string, MaybePromise<LinkResponse>> = {}
 
 const MockSuccessResponse = Promise.resolve({ status: 200, statusText: 'OK', headers: {} })
 
@@ -43,12 +43,16 @@ export interface GetLinkResponseOptions {
   isInStorage: (path: string) => boolean
 }
 
-/** Decode only the pathname for cache lookups so encoded query strings (`%26` vs `%2526`) stay distinct. */
-function normalizeCacheKey(path: string): string {
-  const queryStart = path.indexOf('?')
-  if (queryStart === -1)
-    return safeDecodeURI(path)
-  return `${safeDecodeURI(path.slice(0, queryStart))}${path.slice(queryStart)}`
+function getPrerenderedResponse(appPath: string): MaybePromise<LinkResponse> | undefined {
+  if (appPath in prerenderResponses)
+    return prerenderResponses[appPath]
+  // Nitro registers prerendered routes via safeDecodeURI(ctx.route), so match decoded non-double-escaped paths
+  if (!appPath.includes('%25')) {
+    const decoded = safeDecodeURI(appPath)
+    if (decoded in prerenderResponses)
+      return prerenderResponses[decoded]
+  }
+  return undefined
 }
 
 export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, fetchRemoteUrls, baseURL, appBaseURL, siteUrl, fetch, isInStorage }: GetLinkResponseOptions): Promise<LinkResponse | null> {
@@ -65,42 +69,60 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
   // resolve absolute links targeting the site's own host to their public path; gate all other external links
   const ownSitePath = resolveOwnSiteLink(link, siteUrl)
   if (ownSitePath === null && isHttpOrProtocolRelativeLink(link)) {
-    if (link in responses)
-      return responses[link]!
-    responses[link] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
-    return responses[link]!
+    const fetchKey = safeEncodeURI(link)
+    if (fetchKey in fetchedResponses)
+      return fetchedResponses[fetchKey]!
+    fetchedResponses[fetchKey] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
+    return fetchedResponses[fetchKey]!
   }
 
   const publicPath = ownSitePath ?? link
+  const fetchKey = safeEncodeURI(publicPath)
   const appPath = stripAppBase(publicPath, appBaseURL)
   if (appPath !== null) {
-    const routeKey = normalizeCacheKey(appPath)
-    if (routeKey in responses)
-      return responses[routeKey]!
-    if (isInStorage(routeKey)) {
-      responses[routeKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
-      return responses[routeKey]!
+    const prerendered = getPrerenderedResponse(appPath)
+    if (prerendered)
+      return prerendered
+    if (fetchKey in fetchedResponses)
+      return fetchedResponses[fetchKey]!
+    if (isInStorage(safeDecodeURI(appPath))) {
+      fetchedResponses[fetchKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
+      return fetchedResponses[fetchKey]!
     }
-    responses[routeKey] = crawlFetch(publicPath, { timeout, baseURL, fetch })
-    return responses[routeKey]!
+    fetchedResponses[fetchKey] = crawlFetch(publicPath, {
+      timeout,
+      baseURL,
+      fetch,
+      followExternalRedirects: fetchRemoteUrls,
+      siteUrl,
+    })
+    return fetchedResponses[fetchKey]!
   }
-  // internal path outside appBaseURL: never collide with app route keys in responses or public storage
-  const outOfBaseKey = normalizeCacheKey(publicPath)
-  if (outOfBaseKey in outOfBaseResponses)
-    return outOfBaseResponses[outOfBaseKey]!
-  outOfBaseResponses[outOfBaseKey] = crawlFetch(publicPath, { timeout, baseURL, fetch })
-  return outOfBaseResponses[outOfBaseKey]!
+  // internal path outside appBaseURL: never collide with app route keys in prerenderResponses or public storage
+  if (fetchKey in fetchedResponses)
+    return fetchedResponses[fetchKey]!
+  fetchedResponses[fetchKey] = crawlFetch(publicPath, {
+    timeout,
+    baseURL,
+    fetch,
+    followExternalRedirects: fetchRemoteUrls,
+    siteUrl,
+  })
+  return fetchedResponses[fetchKey]!
 }
 
 export function setLinkResponse(link: string, response: Promise<LinkResponse>): void {
-  responses[link] = response
+  prerenderResponses[link] = response
 }
 
 export async function getResolvedLinkResponses(): Promise<Record<string, LinkResponse>> {
-  // wait for all responses to resolve
+  // wait for all responses to resolve, including links outside appBaseURL
   const data: Record<string, LinkResponse> = {}
-  for (const link in responses) {
-    data[link] = await responses[link]!
+  for (const link in prerenderResponses) {
+    data[link] = await prerenderResponses[link]!
+  }
+  for (const link in fetchedResponses) {
+    data[link] = await fetchedResponses[link]!
   }
   return data
 }
@@ -146,7 +168,10 @@ function safeEncodeURI(path: string): string {
     .join('')
 }
 
-export async function crawlFetch(link: string, options: { timeout?: number, baseURL?: string, fetch?: $Fetch, followRedirects?: boolean } = {}): Promise<LinkResponse & { time: number }> {
+export async function crawlFetch(
+  link: string,
+  options: { timeout?: number, baseURL?: string, fetch?: $Fetch, followRedirects?: boolean, followExternalRedirects?: boolean, siteUrl?: string } = {},
+): Promise<LinkResponse & { time: number }> {
   const timeout = options.timeout || 5000
   const start = Date.now()
   const request = async (method: 'HEAD' | 'GET', redirect: RequestRedirect): Promise<LinkResponse> => {
@@ -189,6 +214,9 @@ export async function crawlFetch(link: string, options: { timeout?: number, base
   if (!isRedirectStatus(first.status) || typeof location !== 'string' || !location)
     return { ...first, time: Date.now() - start }
   if (options.followRedirects === false)
+    return { ...first, redirect: { status: first.status, location }, time: Date.now() - start }
+  // do not follow an external redirect hop when remote URL fetching is disabled
+  if (options.followExternalRedirects === false && isHttpOrProtocolRelativeLink(location) && resolveOwnSiteLink(location, options.siteUrl) === null)
     return { ...first, redirect: { status: first.status, location }, time: Date.now() - start }
   // the other rules judge where the link ends up, so follow the redirect for the final response
   const final = await probe('follow')

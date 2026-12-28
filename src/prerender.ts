@@ -128,7 +128,7 @@ export async function resolvePrerenderRedirect(
 
     visited.add(visitKey)
     currentPath = resolved.fetchPath
-    current = await options.fetch(safeDecodeURI(currentPath))
+    current = await options.fetch(currentPath)
   }
 
   return {
