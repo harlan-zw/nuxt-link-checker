@@ -18,6 +18,23 @@ function firstHop(response: any): { status: unknown, location?: string } | undef
   return { status: response.status, location: readLocation(response.headers) }
 }
 
+const UNSAFE_REDIRECT_FIX_RE = /["'<>]/
+
+function isSafeRedirectFix(location: string): boolean {
+  const trimmed = location.trim()
+  if (!trimmed || UNSAFE_REDIRECT_FIX_RE.test(trimmed))
+    return false
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i)
+    if (code <= 0x1F || code === 0x7F)
+      return false
+  }
+  // allow http(s) URLs, protocol-relative URLs, and relative paths; reject javascript:, data:, vbscript:, etc.
+  if (/^[a-z][a-z\d+\-.]*:/i.test(trimmed))
+    return /^https?:\/\//i.test(trimmed)
+  return true
+}
+
 export default function RuleRedirects(): Rule {
   return defineRule({
     id: 'redirects',
@@ -33,7 +50,7 @@ export default function RuleRedirects(): Rule {
         tip: 'Redirects use up your crawl budget and increase loading times, it\'s recommended to avoid them when possible.',
       }
 
-      if (hop.location && !isErrorStatus(response?.status)) {
+      if (hop.location && !isErrorStatus(response?.status) && isSafeRedirectFix(hop.location)) {
         payload.fix = hop.location
         payload.fixDescription = `Set to redirect URL ${hop.location}.`
       }

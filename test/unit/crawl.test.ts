@@ -646,4 +646,58 @@ describe('getLinkResponse on own-site absolute links', () => {
     expect(resolved['/docs/debug-collision-page']?.status).toBe(200)
     expect(resolved['/debug-collision-page']?.status).toBe(404)
   })
+
+  it('does not offer unsafe redirect targets as source fixes and redacts sensitive headers in debug output', async () => {
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async (url: string) => {
+        if (url === '/redirect-js')
+          return { status: 302, statusText: 'Found', headers: { 'location': 'javascript:alert(1)', 'set-cookie': 'session=secret', 'authorization': 'Bearer tok' } }
+        if (url === '/redirect-quote')
+          return { status: 302, statusText: 'Found', headers: { location: '/safe" onclick="alert(1)' } }
+        if (url === '/redirect-port')
+          return { status: 302, statusText: 'Found', headers: { location: 'https://mysite.com:8443/internal' } }
+        return { status: 200, statusText: 'OK', headers: {} }
+      },
+    }) as any
+
+    const jsRes = await getLinkResponse({
+      link: 'https://mysite.com/redirect-js',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(jsRes?.status).toBe(302)
+    const jsInspection = inspect({ link: '/redirect-js', response: jsRes! }, [RuleRedirects()])
+    expect(jsInspection.warning).toHaveLength(1)
+    expect(jsInspection.warning![0]!.fix).toBeUndefined()
+
+    const quoteRes = await getLinkResponse({
+      link: 'https://mysite.com/redirect-quote',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    const quoteInspection = inspect({ link: '/redirect-quote', response: quoteRes! }, [RuleRedirects()])
+    expect(quoteInspection.warning).toHaveLength(1)
+    expect(quoteInspection.warning![0]!.fix).toBeUndefined()
+
+    const resolved = await getResolvedLinkResponses()
+    expect(resolved['/redirect-js']?.headers?.['set-cookie']).toBeUndefined()
+    expect(resolved['/redirect-js']?.headers?.authorization).toBeUndefined()
+    expect(resolved['/redirect-js']?.headers?.location).toBe('javascript:alert(1)')
+
+    // live probe must not follow a redirect to a different port on the same hostname
+    const portRes = await crawlFetch('/redirect-port', {
+      baseURL: 'https://mysite.com',
+      siteUrl: 'https://mysite.com',
+      followExternalRedirects: false,
+      fetch: spyFetch,
+    })
+    expect(portRes).toMatchObject({
+      status: 302,
+      redirect: { status: 302, location: 'https://mysite.com:8443/internal' },
+    })
+  })
 })

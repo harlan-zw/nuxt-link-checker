@@ -335,8 +335,11 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       await generateReports(reportsWithContent as PathReport[], inspectionCtx)
 
       if (config.debug) {
-        // write the link responses
-        await storage.setItem('debug-link-responses.json', JSON.stringify(await getResolvedLinkResponses(nitro.options.baseURL)))
+        // write debug probe data to private build storage instead of public published report output
+        const debugStorage = config.report?.publish && !config.report?.storage
+          ? createStorage({ driver: fsDriver({ base: nitro.options.output.dir }) })
+          : storage
+        await debugStorage.setItem('debug-link-responses.json', JSON.stringify(await getResolvedLinkResponses(nitro.options.baseURL)))
       }
 
       if (errorCount > 0 && config.failOnError) {

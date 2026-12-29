@@ -116,22 +116,46 @@ export function setLinkResponse(link: string, response: Promise<LinkResponse>): 
   prerenderResponses[link] = response
 }
 
+const SENSITIVE_DEBUG_HEADERS = new Set([
+  'authorization',
+  'cookie',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'set-cookie',
+  'www-authenticate',
+  'x-api-key',
+  'x-auth-token',
+])
+
+function redactResponseForDebug(response: LinkResponse): LinkResponse {
+  if (!response.headers)
+    return response
+  const headers: Record<string, any> = {}
+  for (const [name, value] of Object.entries(response.headers)) {
+    if (!SENSITIVE_DEBUG_HEADERS.has(name.toLowerCase()))
+      headers[name] = value
+  }
+  return { ...response, headers }
+}
+
 export async function getResolvedLinkResponses(appBaseURL?: string): Promise<Record<string, LinkResponse>> {
   // convert prerender route keys to public paths so outside-base fetches cannot overwrite them
   const data: Record<string, LinkResponse> = {}
   for (const link in prerenderResponses) {
-    data[prefixAppBase(link, appBaseURL)] = await prerenderResponses[link]!
+    data[prefixAppBase(link, appBaseURL)] = redactResponseForDebug(await prerenderResponses[link]!)
   }
-  const entries = Object.values(fetchedResponses)
+  const entries = Object.entries(fetchedResponses)
   const keyCounts = new Map<string, number>()
-  for (const entry of entries) {
+  for (const [, entry] of entries) {
     keyCounts.set(entry.key, (keyCounts.get(entry.key) || 0) + 1)
   }
-  for (const entry of entries) {
-    const debugKey = (keyCounts.get(entry.key) || 0) > 1 && entry.baseURL
+  for (const [cacheKey, entry] of entries) {
+    let debugKey = (keyCounts.get(entry.key) || 0) > 1 && entry.baseURL
       ? `${entry.baseURL.replace(/\/$/, '')}${entry.key.startsWith('/') ? '' : '/'}${entry.key}`
       : entry.key
-    data[debugKey] = await entry.response
+    if (debugKey in data)
+      debugKey = cacheKey
+    data[debugKey] = redactResponseForDebug(await entry.response)
   }
   return data
 }
@@ -241,6 +265,10 @@ function resolveSafeLocalRedirectTarget(
       if (canFollowOwnSiteOrigin) {
         try {
           const parsed = new URL(trimmed.startsWith('//') ? `${currentUrl.protocol}${trimmed}` : trimmed)
+          // require host (including port) to match siteUrl so redirects to other ports on the same hostname are rejected
+          const expectedHost = siteUrl ? new URL(siteUrl).host : currentUrl.host
+          if (foldWwwHost(parsed.host) !== foldWwwHost(expectedHost))
+            return null
           return `${parsed.origin}${parsed.pathname}${parsed.search}`
         }
         catch {
@@ -287,8 +315,7 @@ export async function crawlFetch(
 ): Promise<LinkResponse & { time: number }> {
   const timeout = options.timeout || 5000
   const start = Date.now()
-  const deadline = start + timeout
-  const request = async (target: string, method: 'HEAD' | 'GET', redirect: RequestRedirect): Promise<LinkResponse> => {
+  const request = async (target: string, method: 'HEAD' | 'GET', redirect: RequestRedirect, deadline: number): Promise<LinkResponse> => {
     const remaining = deadline - Date.now()
     if (remaining <= 0)
       return { status: 408, statusText: 'Request Timeout', headers: {} }
@@ -321,18 +348,19 @@ export async function crawlFetch(
       return { status: UNREACHABLE_STATUS, statusText: describeNetworkError(error), headers: {} }
     }).finally(() => clearTimeout(abortRequestTimeout))
   }
-  const probe = async (target: string, redirect: RequestRedirect): Promise<LinkResponse> => {
-    const res = await request(target, 'HEAD', redirect)
-    return HEAD_NOT_SUPPORTED.has(res.status) ? await request(target, 'GET', redirect) : res
+  const probe = async (target: string, redirect: RequestRedirect, deadline = Date.now() + timeout): Promise<LinkResponse> => {
+    const res = await request(target, 'HEAD', redirect, deadline)
+    return HEAD_NOT_SUPPORTED.has(res.status) ? await request(target, 'GET', redirect, deadline) : res
   }
   // stop at the first hop, so the redirects rule sees the status and Location the link answers with
-  const first = await probe(link, 'manual')
+  const firstDeadline = start + timeout
+  const first = await probe(link, 'manual', firstDeadline)
   const location = first.headers.location
   if (!isRedirectStatus(first.status) || typeof location !== 'string' || !location)
     return { ...first, time: Date.now() - start }
   if (options.followRedirects === false)
     return { ...first, redirect: { status: first.status, location }, time: Date.now() - start }
-  // when remote fetches are disabled, follow redirects hop-by-hop so a later hop cannot escape to an external host
+  // when remote fetches are disabled, follow redirects hop-by-hop under one shared deadline so a later hop cannot escape to an external host
   if (options.followExternalRedirects === false) {
     let current = first
     let currentPath = link
@@ -365,10 +393,10 @@ export async function crawlFetch(
       }
       visited.add(visitKey)
       currentPath = nextTarget
-      current = await probe(nextTarget, 'manual')
+      current = await probe(nextTarget, 'manual', firstDeadline)
     }
   }
   // the other rules judge where the link ends up, so follow the redirect for the final response
-  const final = await probe(link, 'follow')
+  const final = await probe(link, 'follow', Date.now() + timeout)
   return { ...final, redirect: { status: first.status, location }, time: Date.now() - start }
 }
