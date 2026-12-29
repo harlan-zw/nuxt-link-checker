@@ -21,6 +21,7 @@ export interface ExtractedPayload {
   title?: string
   links: { link: string, role?: string, textContent: string }[]
   ids: string[]
+  noindex?: boolean
 }
 
 export interface InspectionContext {

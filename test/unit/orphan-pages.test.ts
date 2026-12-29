@@ -2,16 +2,17 @@ import type { ExtractedPayload, InspectionContext } from '../../src/build/report
 import { createStorage } from 'unstorage'
 import { describe, expect, it } from 'vitest'
 import { generateReports } from '../../src/build/report'
-import { findOrphanPages } from '../../src/prerender'
+import { extractPayload, findOrphanPages } from '../../src/prerender'
 import { createFilter } from '../../src/runtime/shared/sharedUtils'
 
-function page(route: string, links: string[] = []): [string, ExtractedPayload] {
+function page(route: string, links: string[] = [], extra: Partial<ExtractedPayload> = {}): [string, ExtractedPayload] {
   return [
     route,
     {
       title: route,
       ids: [],
       links: links.map(link => ({ link, textContent: link })),
+      ...extra,
     },
   ]
 }
@@ -149,6 +150,45 @@ describe('findOrphanPages', () => {
       '/sibling',
       '/unlinked',
     ])
+  })
+
+  it('excludes noindex pages from orphans while keeping their outbound links', () => {
+    const payloads = [
+      page('/', ['/about']),
+      page('/about', ['/']),
+      page('/staging-preview', ['/linked-from-noindex'], { noindex: true }),
+      page('/linked-from-noindex', []),
+      page('/real-orphan', []),
+    ]
+
+    expect(findOrphanPages(payloads)).toEqual(['/real-orphan'])
+  })
+
+  it('excludes redirect stubs and root redirect targets passed via excludeRoutes', () => {
+    const payloads = [
+      page('/', []),
+      page('/en', ['/en/about']),
+      page('/en/about', ['/en']),
+      page('/fr', []),
+      page('/old-slug', []),
+      page('/unlinked', []),
+    ]
+
+    expect(findOrphanPages(payloads, { excludeRoutes: ['/old-slug', '/fr'] })).toEqual(['/unlinked'])
+  })
+})
+
+describe('extractPayload noindex detection', () => {
+  it.each([
+    ['<meta name="robots" content="noindex">', true],
+    ['<meta name="robots" content="noindex, nofollow">', true],
+    ['<meta name="ROBOTS" content="none">', true],
+    ['<meta name="googlebot" content="follow, noindex">', true],
+    ['<meta name="robots" content="index, follow">', undefined],
+    ['<div>no meta</div>', undefined],
+  ])('parses %s -> noindex=%s', async (html, expected) => {
+    const payload = await extractPayload(`<html><head>${html}</head><body></body></html>`)
+    expect(payload.noindex).toBe(expected)
   })
 })
 
