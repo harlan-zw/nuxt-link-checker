@@ -336,7 +336,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
 
       if (config.debug) {
         // write the link responses
-        await storage.setItem('debug-link-responses.json', JSON.stringify(await getResolvedLinkResponses()))
+        await storage.setItem('debug-link-responses.json', JSON.stringify(await getResolvedLinkResponses(nitro.options.baseURL)))
       }
 
       if (errorCount > 0 && config.failOnError) {

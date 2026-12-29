@@ -11,9 +11,11 @@ export interface LinkRedirect { status: number, location: string }
 export interface LinkResponse { status: number, statusText: string, headers: Record<string, any>, redirect?: LinkRedirect }
 
 const prerenderResponses: Record<string, MaybePromise<LinkResponse>> = {}
-const fetchedResponses: Record<string, MaybePromise<LinkResponse>> = {}
+const fetchedResponses: Record<string, { key: string, response: MaybePromise<LinkResponse> }> = {}
 
 const MockSuccessResponse = Promise.resolve({ status: 200, statusText: 'OK', headers: {} })
+const MAX_REDIRECT_HOPS = 20
+const REDIRECT_BASE_ORIGIN = 'http://link-checker.invalid'
 
 /** `decodeURI` that returns the input when it holds a malformed escape such as `/50%off`. */
 export function safeDecodeURI(path: string): string {
@@ -69,52 +71,59 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
   // resolve absolute links targeting the site's own host to their public path; gate all other external links
   const ownSitePath = resolveOwnSiteLink(link, siteUrl)
   if (ownSitePath === null && isHttpOrProtocolRelativeLink(link)) {
-    const fetchKey = safeEncodeURI(link)
+    const debugKey = safeEncodeURI(link)
+    const fetchKey = `external:${fetchRemoteUrls ? 'remote' : 'mock'}:${debugKey}`
     if (fetchKey in fetchedResponses)
-      return fetchedResponses[fetchKey]!
-    fetchedResponses[fetchKey] = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
-    return fetchedResponses[fetchKey]!
+      return fetchedResponses[fetchKey]!.response
+    const response = fetchRemoteUrls ? crawlFetch(link, { timeout, baseURL, fetch }) : MockSuccessResponse
+    fetchedResponses[fetchKey] = { key: debugKey, response }
+    return response
   }
 
   const publicPath = ownSitePath ?? link
-  const fetchKey = safeEncodeURI(publicPath)
+  const debugKey = safeEncodeURI(publicPath)
+  const followExternalRedirects = Boolean(fetchRemoteUrls)
+  // include destination baseURL and redirect policy so live-site probes never poison local prerender probes
+  const fetchKey = `local:${baseURL || ''}:${followExternalRedirects ? '1' : '0'}:${debugKey}`
   const appPath = stripAppBase(publicPath, appBaseURL)
   if (appPath !== null) {
     const prerendered = getPrerenderedResponse(appPath)
     if (prerendered)
       return prerendered
     if (fetchKey in fetchedResponses)
-      return fetchedResponses[fetchKey]!
+      return fetchedResponses[fetchKey]!.response
     if (isInStorage(safeDecodeURI(appPath))) {
-      fetchedResponses[fetchKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
-      return fetchedResponses[fetchKey]!
+      const response = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
+      fetchedResponses[fetchKey] = { key: debugKey, response }
+      return response
     }
   }
   else if (fetchKey in fetchedResponses) {
-    return fetchedResponses[fetchKey]!
+    return fetchedResponses[fetchKey]!.response
   }
-  fetchedResponses[fetchKey] = crawlFetch(publicPath, {
+  const response = crawlFetch(publicPath, {
     timeout,
     baseURL,
     fetch,
-    followExternalRedirects: Boolean(fetchRemoteUrls),
+    followExternalRedirects,
     siteUrl,
   })
-  return fetchedResponses[fetchKey]!
+  fetchedResponses[fetchKey] = { key: debugKey, response }
+  return response
 }
 
 export function setLinkResponse(link: string, response: Promise<LinkResponse>): void {
   prerenderResponses[link] = response
 }
 
-export async function getResolvedLinkResponses(): Promise<Record<string, LinkResponse>> {
-  // wait for all responses to resolve, including links outside appBaseURL
+export async function getResolvedLinkResponses(appBaseURL?: string): Promise<Record<string, LinkResponse>> {
+  // convert prerender route keys to public paths so outside-base fetches cannot overwrite them
   const data: Record<string, LinkResponse> = {}
   for (const link in prerenderResponses) {
-    data[link] = await prerenderResponses[link]!
+    data[prefixAppBase(link, appBaseURL)] = await prerenderResponses[link]!
   }
-  for (const link in fetchedResponses) {
-    data[link] = await fetchedResponses[link]!
+  for (const { key, response } of Object.values(fetchedResponses)) {
+    data[key] = await response
   }
   return data
 }
@@ -160,16 +169,93 @@ function safeEncodeURI(path: string): string {
     .join('')
 }
 
+function getRedirectBaseOrigin(baseURL?: string): string {
+  if (baseURL) {
+    try {
+      return new URL(baseURL).origin
+    }
+    catch {
+      // fall back to synthetic origin when baseURL is relative or malformed
+    }
+  }
+  return REDIRECT_BASE_ORIGIN
+}
+
+function normalizeRedirectVisitKey(path: string, baseURL?: string): string {
+  const baseOrigin = getRedirectBaseOrigin(baseURL)
+  try {
+    const resolved = new URL(safeEncodeURI(path), baseOrigin)
+    return `${resolved.pathname}${resolved.search}`
+  }
+  catch {
+    return path
+  }
+}
+
+/**
+ * Resolve the next redirect hop only if it stays local (relative, same origin as `baseURL`, or own-site host).
+ * Returns `null` for external destinations and non-HTTP schemes so callers never make remote requests.
+ */
+function resolveSafeLocalRedirectTarget(
+  hopLocation: string,
+  currentPath: string,
+  baseURL?: string,
+  siteUrl?: string,
+): string | null {
+  const trimmed = hopLocation.trim()
+  if (!trimmed)
+    return null
+  const baseOrigin = getRedirectBaseOrigin(baseURL)
+  let currentUrl: URL
+  try {
+    currentUrl = new URL(safeEncodeURI(currentPath), baseOrigin)
+  }
+  catch {
+    return null
+  }
+  const preserveOrigin = !baseURL && currentUrl.origin !== REDIRECT_BASE_ORIGIN
+  if (isHttpOrProtocolRelativeLink(trimmed)) {
+    const ownSitePath = resolveOwnSiteLink(trimmed, siteUrl)
+    if (ownSitePath !== null)
+      return preserveOrigin ? `${currentUrl.origin}${ownSitePath}` : ownSitePath
+    if (baseURL) {
+      try {
+        const base = new URL(baseURL)
+        const target = new URL(trimmed.startsWith('//') ? `${base.protocol}${trimmed}` : trimmed)
+        if (target.origin === base.origin)
+          return `${target.pathname}${target.search}`
+      }
+      catch {
+        return null
+      }
+    }
+    return null
+  }
+  if (/^[a-z][a-z\d+\-.]*:/i.test(trimmed))
+    return null
+  try {
+    const resolved = new URL(trimmed, currentUrl)
+    if (resolved.origin !== currentUrl.origin)
+      return null
+    return preserveOrigin
+      ? `${resolved.origin}${resolved.pathname}${resolved.search}`
+      : `${resolved.pathname}${resolved.search}`
+  }
+  catch {
+    return null
+  }
+}
+
 export async function crawlFetch(
   link: string,
   options: { timeout?: number, baseURL?: string, fetch?: $Fetch, followRedirects?: boolean, followExternalRedirects?: boolean, siteUrl?: string } = {},
 ): Promise<LinkResponse & { time: number }> {
   const timeout = options.timeout || 5000
   const start = Date.now()
-  const request = async (method: 'HEAD' | 'GET', redirect: RequestRedirect): Promise<LinkResponse> => {
+  const request = async (target: string, method: 'HEAD' | 'GET', redirect: RequestRedirect): Promise<LinkResponse> => {
     const timeoutController = new AbortController()
     const abortRequestTimeout = setTimeout(() => timeoutController.abort(), timeout)
-    return await (options.fetch || $fetch).raw(safeEncodeURI(link), {
+    return await (options.fetch || $fetch).raw(safeEncodeURI(target), {
       baseURL: options.baseURL,
       method,
       redirect,
@@ -196,21 +282,54 @@ export async function crawlFetch(
       return { status: UNREACHABLE_STATUS, statusText: describeNetworkError(error), headers: {} }
     }).finally(() => clearTimeout(abortRequestTimeout))
   }
-  const probe = async (redirect: RequestRedirect): Promise<LinkResponse> => {
-    const res = await request('HEAD', redirect)
-    return HEAD_NOT_SUPPORTED.has(res.status) ? await request('GET', redirect) : res
+  const probe = async (target: string, redirect: RequestRedirect): Promise<LinkResponse> => {
+    const res = await request(target, 'HEAD', redirect)
+    return HEAD_NOT_SUPPORTED.has(res.status) ? await request(target, 'GET', redirect) : res
   }
   // stop at the first hop, so the redirects rule sees the status and Location the link answers with
-  const first = await probe('manual')
+  const first = await probe(link, 'manual')
   const location = first.headers.location
   if (!isRedirectStatus(first.status) || typeof location !== 'string' || !location)
     return { ...first, time: Date.now() - start }
   if (options.followRedirects === false)
     return { ...first, redirect: { status: first.status, location }, time: Date.now() - start }
-  // do not follow an external redirect hop when remote URL fetching is disabled
-  if (options.followExternalRedirects === false && isHttpOrProtocolRelativeLink(location) && resolveOwnSiteLink(location, options.siteUrl) === null)
-    return { ...first, redirect: { status: first.status, location }, time: Date.now() - start }
+  // when remote fetches are disabled, follow redirects hop-by-hop so a later hop cannot escape to an external host
+  if (options.followExternalRedirects === false) {
+    let current = first
+    let currentPath = link
+    const visited = new Set([normalizeRedirectVisitKey(link, options.baseURL)])
+    for (let hops = 0; ; hops++) {
+      const hopLocation = current.headers.location
+      if (!isRedirectStatus(current.status) || typeof hopLocation !== 'string' || !hopLocation)
+        return { ...current, redirect: { status: first.status, location }, time: Date.now() - start }
+      const nextTarget = resolveSafeLocalRedirectTarget(hopLocation, currentPath, options.baseURL, options.siteUrl)
+      if (!nextTarget)
+        return { ...current, redirect: { status: first.status, location }, time: Date.now() - start }
+      const visitKey = normalizeRedirectVisitKey(nextTarget, options.baseURL)
+      if (visited.has(visitKey)) {
+        return {
+          status: UNREACHABLE_STATUS,
+          statusText: 'Redirect loop',
+          headers: {},
+          redirect: { status: first.status, location },
+          time: Date.now() - start,
+        }
+      }
+      if (hops >= MAX_REDIRECT_HOPS) {
+        return {
+          status: UNREACHABLE_STATUS,
+          statusText: 'Too many redirects',
+          headers: {},
+          redirect: { status: first.status, location },
+          time: Date.now() - start,
+        }
+      }
+      visited.add(visitKey)
+      currentPath = nextTarget
+      current = await probe(nextTarget, 'manual')
+    }
+  }
   // the other rules judge where the link ends up, so follow the redirect for the final response
-  const final = await probe('follow')
+  const final = await probe(link, 'follow')
   return { ...final, redirect: { status: first.status, location }, time: Date.now() - start }
 }

@@ -435,4 +435,122 @@ describe('getLinkResponse on own-site absolute links', () => {
     })
     expect(redirectCalls).toEqual([{ url: path, redirect: 'manual' }])
   })
+
+  it('isolates cached responses by fetch baseURL so live 404s do not poison local prerender probes', async () => {
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async (_url: string, opts: { baseURL?: string }) => {
+        if (opts.baseURL === 'https://mysite.com')
+          return { status: 404, statusText: 'Not Found', headers: {} }
+        return { status: 200, statusText: 'OK', headers: {} }
+      },
+    }) as any
+
+    const liveRes = await getLinkResponse({
+      link: '/live-vs-local-about',
+      baseURL: 'https://mysite.com',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    const localRes = await getLinkResponse({
+      link: 'https://mysite.com/live-vs-local-about',
+      baseURL: undefined,
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+
+    expect(liveRes?.status).toBe(404)
+    expect(localRes?.status).toBe(200)
+  })
+
+  it('stops multi-hop own-site redirect chains before external hops and detects local redirect loops', async () => {
+    const requestedUrls: string[] = []
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async (url: string, opts: { redirect?: string }) => {
+        requestedUrls.push(url)
+        if (opts.redirect === 'follow')
+          throw new Error('should not delegate to follow mode when followExternalRedirects is false')
+        if (url === '/multi-hop-start')
+          return { status: 302, statusText: 'Found', headers: { location: '/multi-hop-middle' } }
+        if (url === '/multi-hop-middle')
+          return { status: 302, statusText: 'Found', headers: { location: 'https://external.invalid/secret' } }
+        if (url === '/local-chain-start')
+          return { status: 302, statusText: 'Found', headers: { location: '/local-chain-middle' } }
+        if (url === '/local-chain-middle')
+          return { status: 301, statusText: 'Moved Permanently', headers: { location: '/local-chain-final' } }
+        if (url === '/local-chain-final')
+          return { status: 200, statusText: 'OK', headers: {} }
+        if (url === '/loop-a')
+          return { status: 302, statusText: 'Found', headers: { location: '/loop-b' } }
+        if (url === '/loop-b')
+          return { status: 302, statusText: 'Found', headers: { location: '/loop-a' } }
+        return { status: 404, statusText: 'Not Found', headers: {} }
+      },
+    }) as any
+
+    const externalStop = await getLinkResponse({
+      link: 'https://mysite.com/multi-hop-start',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(externalStop).toMatchObject({
+      status: 302,
+      redirect: { status: 302, location: '/multi-hop-middle' },
+    })
+    expect(requestedUrls).toEqual(['/multi-hop-start', '/multi-hop-middle'])
+
+    const localChain = await getLinkResponse({
+      link: 'https://mysite.com/local-chain-start',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(localChain).toMatchObject({
+      status: 200,
+      redirect: { status: 302, location: '/local-chain-middle' },
+    })
+
+    const loopRes = await getLinkResponse({
+      link: 'https://mysite.com/loop-a',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(loopRes).toMatchObject({
+      status: 0,
+      statusText: 'Redirect loop',
+      redirect: { status: 302, location: '/loop-b' },
+    })
+  })
+
+  it('keeps prerendered routes distinct from outside-base responses in getResolvedLinkResponses', async () => {
+    setLinkResponse('/debug-collision-page', Promise.resolve({
+      status: 200,
+      statusText: 'OK',
+      headers: { 'Content-Type': 'text/html' },
+    }))
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async () => ({ status: 404, statusText: 'Not Found', headers: {} }),
+    }) as any
+
+    await getLinkResponse({
+      link: '/debug-collision-page',
+      appBaseURL: '/docs/',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+
+    const resolved = await getResolvedLinkResponses('/docs/')
+    expect(resolved['/docs/debug-collision-page']?.status).toBe(200)
+    expect(resolved['/debug-collision-page']?.status).toBe(404)
+  })
 })
