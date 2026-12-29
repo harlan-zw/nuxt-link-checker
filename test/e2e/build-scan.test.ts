@@ -82,4 +82,44 @@ describe('build scan', () => {
 
     expect(handled).toBe(true)
   })
+
+  it('skips orphan reporting on partial/hybrid prerender builds and when reportOrphans is false', async () => {
+    const hybridNuxt = await loadNuxt({
+      rootDir,
+      overrides: {
+        nitro: { preset: 'node-server', prerender: { routes: ['/', '/about'], crawlLinks: false } },
+      },
+    })
+    await buildNuxt(hybridNuxt)
+    const hybridMd = await readFile(resolve(rootDir, '.output/link-checker-report.md'), 'utf8')
+    expect(hybridMd).not.toContain('## Orphan Pages')
+
+    const disabledNuxt = await loadNuxt({
+      rootDir,
+      overrides: {
+        nitro: { preset: 'static', prerender: { routes: ['/', '/about'], crawlLinks: true } },
+        linkChecker: { reportOrphans: false },
+      },
+    })
+    await buildNuxt(disabledNuxt)
+    const disabledMd = await readFile(resolve(rootDir, '.output/link-checker-report.md'), 'utf8')
+    expect(disabledMd).not.toContain('## Orphan Pages')
+  })
+
+  it('excludes redirect stubs and root redirect targets from orphan pages during full prerender', async () => {
+    const nuxt = await loadNuxt({
+      rootDir,
+      overrides: {
+        routeRules: {
+          '/': { redirect: '/about' },
+          '/legacy-redirect': { redirect: '/about' },
+        },
+        nitro: { preset: 'static', prerender: { routes: ['/', '/about', '/legacy-redirect'], crawlLinks: true, failOnError: false } },
+      },
+    })
+    await buildNuxt(nuxt)
+    const md = await readFile(resolve(rootDir, '.output/link-checker-report.md'), 'utf8')
+    expect(md).not.toContain('`/about`')
+    expect(md).not.toContain('`/legacy-redirect`')
+  })
 })

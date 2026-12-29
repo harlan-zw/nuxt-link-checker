@@ -13,7 +13,7 @@ import { useSiteConfig } from 'nuxt-site-config/kit'
 import { isNuxtGenerate } from 'nuxtseo-shared/kit'
 import { createPrerenderFetch } from 'nuxtseo-shared/prerender'
 import { resolve } from 'pathe'
-import { withBase, withoutLeadingSlash } from 'ufo'
+import { hasProtocol, withBase, withoutLeadingSlash, withoutTrailingSlash } from 'ufo'
 import { ELEMENT_NODE, parse, walkSync } from 'ultrahtml'
 import { createStorage } from 'unstorage'
 import fsDriver from 'unstorage/drivers/fs'
@@ -21,7 +21,7 @@ import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
-import { isRedirectStatus } from './runtime/shared/inspections/util.ts'
+import { isNonFetchableLink, isRedirectStatus, prefixAppBase, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './runtime/shared/inspections/util.ts'
 import { createPublicAssetLookup, createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
@@ -31,8 +31,103 @@ const linkMap: Record<string, ExtractedPayload> = {}
 
 // h3 and Nuxt answer a redirect with a body that holds this tag, and Nitro prerenders that body as the page
 const META_REFRESH_RE = /<meta[^>]+http-equiv=["']?refresh/i
+const NOINDEX_DIRECTIVE_RE = /(?:^|,)\s*(?:noindex|none)\s*(?:,|$)/i
 const MAX_REDIRECT_HOPS = 20
 const LOCAL_REDIRECT_ORIGIN = 'http://prerender.invalid'
+
+const EXCLUDED_ORPHAN_ROUTES = new Set([
+  '/',
+  '/200',
+  '/200.html',
+  '/404',
+  '/404.html',
+  '/500',
+  '/500.html',
+  '/error',
+  '/error.html',
+  '/index.html',
+])
+
+function normalizeAppRoutePath(path: string): string {
+  const withoutHash = path.split('#')[0]!
+  const withoutQuery = withoutHash.split('?')[0]!
+  const pathname = safeDecodeURI(withoutQuery)
+  if (!pathname || pathname === '/')
+    return '/'
+  return withoutTrailingSlash(pathname) || '/'
+}
+
+export interface FindOrphanPagesOptions {
+  siteUrl?: string
+  trailingSlash?: boolean
+  baseURL?: string
+  urlFilter?: (url: string) => boolean
+  /** App-relative routes to exclude from orphan reporting (e.g. redirect stubs and root redirect targets). */
+  excludeRoutes?: Iterable<string>
+}
+
+/**
+ * Find prerendered HTML routes that receive zero inbound internal links from any other prerendered page.
+ * Returns an empty array when fewer than two pages were prerendered.
+ */
+export function findOrphanPages(
+  payloads: [route: string, payload: ExtractedPayload][],
+  options: FindOrphanPagesOptions = {},
+): string[] {
+  if (payloads.length < 2)
+    return []
+
+  const { siteUrl, trailingSlash, baseURL, urlFilter, excludeRoutes } = options
+  const inboundTargets = new Set<string>()
+  const extraExcluded = new Set<string>()
+  if (excludeRoutes) {
+    for (const route of excludeRoutes)
+      extraExcluded.add(normalizeAppRoutePath(route))
+  }
+
+  for (const [fromRoute, payload] of payloads) {
+    const fromNormalized = normalizeAppRoutePath(fromRoute)
+    // Resolve every link against the page's public URL before mapping back into appBaseURL
+    // so document-relative hops like `../site/about`, `../escaped`, or `sibling` on `/docs/chapter` match browser resolution.
+    const publicFromRoute = prefixAppBase(fromRoute, baseURL)
+    for (const { link } of payload.links || []) {
+      const trimmed = link.trim()
+      if (!trimmed || isNonFetchableLink(trimmed))
+        continue
+
+      let publicTarget = resolveDocumentRelativeLink(trimmed, publicFromRoute, trailingSlash)
+      const ownSitePath = resolveOwnSiteLink(publicTarget, siteUrl)
+      if (ownSitePath !== null) {
+        publicTarget = ownSitePath
+      }
+      else if (hasProtocol(publicTarget, { acceptRelative: true })) {
+        continue
+      }
+
+      const appTarget = stripAppBase(publicTarget.split('#')[0]!, baseURL)
+      if (appTarget === null)
+        continue
+      const targetNormalized = normalizeAppRoutePath(appTarget)
+      if (targetNormalized !== fromNormalized) {
+        inboundTargets.add(targetNormalized)
+      }
+    }
+  }
+
+  return payloads
+    .filter(([route, payload]) => {
+      if (payload.noindex)
+        return false
+      const normalized = normalizeAppRoutePath(route)
+      if (EXCLUDED_ORPHAN_ROUTES.has(normalized.toLowerCase()) || extraExcluded.has(normalized))
+        return false
+      if (urlFilter && !urlFilter(prefixAppBase(route, baseURL)))
+        return false
+      return !inboundTargets.has(normalized)
+    })
+    .map(([route]) => route)
+    .sort((a, b) => a.localeCompare(b))
+}
 
 function readRedirect(response: LinkResponse): { status: number, location: string } | undefined {
   if (response.redirect)
@@ -158,12 +253,23 @@ export async function extractPayload(html: string): Promise<ExtractedPayload> {
   const title: string[] = []
   const ids: string[] = []
   const links: { role: string, link: string, textContent: string }[] = []
+  let noindex = false
 
   walkSync(ast, (node) => {
     // Extract title
     if (node.type === ELEMENT_NODE && node.name === 'title') {
       if (node.children && node.children.length > 0) {
         title.push(decodeHtmlEntities(node.children[0]?.value || ''))
+      }
+    }
+
+    // Detect non-indexable pages (`noindex` / `none`) so orphan detection skips them
+    if (node.type === ELEMENT_NODE && node.name === 'meta') {
+      const name = node.attributes?.name?.toLowerCase()
+      if (name === 'robots' || name === 'googlebot') {
+        const content = decodeHtmlEntities(node.attributes?.content || '')
+        if (NOINDEX_DIRECTIVE_RE.test(content))
+          noindex = true
       }
     }
 
@@ -182,7 +288,7 @@ export async function extractPayload(html: string): Promise<ExtractedPayload> {
     }
   })
 
-  return { title: title[0] || '', ids, links } satisfies ExtractedPayload
+  return { title: title[0] || '', ids, links, ...(noindex ? { noindex: true } : {}) } satisfies ExtractedPayload
 }
 
 const HTML_ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': '\'', '&apos;': '\'' }
@@ -293,6 +399,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       scanned = true
 
       // ask the prerender app for each meta refresh route and follow local redirect chains to where the link lands
+      const excludedOrphanRoutes = new Set<string>()
       const client = prerenderClient
       if (client) {
         const fetchOptions = { fetch: client.fetch, timeout: config.fetchTimeout, followRedirects: false }
@@ -301,13 +408,43 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
             baseURL: nitro.options.baseURL,
             fetch: target => crawlFetch(target, fetchOptions),
           })
-          if (resolved)
+          if (resolved) {
             setLinkResponse(route, Promise.resolve(resolved))
+            if (resolved.redirect) {
+              // Exclude prerendered redirect stubs (e.g. `/old` -> `/new`) from orphan reporting
+              excludedOrphanRoutes.add(route)
+              // When `/` redirects to a local route (e.g. `/en` under i18n `strategy: 'prefix'`), treat that landing route as an entry point
+              if (normalizeAppRoutePath(route) === '/') {
+                const publicTarget = resolveOwnSiteLink(resolved.redirect.location, siteConfig.url)
+                  ?? (!hasProtocol(resolved.redirect.location, { acceptRelative: true })
+                    ? resolveDocumentRelativeLink(resolved.redirect.location, prefixAppBase('/', baseURL), siteConfig.trailingSlash)
+                    : null)
+                const appTarget = publicTarget ? stripAppBase(publicTarget.split('#')[0]!, baseURL) : null
+                if (appTarget)
+                  excludedOrphanRoutes.add(appTarget)
+              }
+            }
+          }
         }))
+      }
+      else {
+        for (const route of refreshRoutes.keys())
+          excludedOrphanRoutes.add(route)
       }
 
       const { storage, storageFilepath } = createReportStorage(config, nuxt, nitro)
       const pageSearcher = createPageSearcher(payloads)
+      // Only run orphan detection on full prerender builds; hybrid SSR builds prerender a partial subset of routes
+      const isPrerenderingAllRoutes = isNuxtGenerate(nuxt) || Boolean(nuxt.options.nitro.prerender?.crawlLinks)
+      const orphanPages = isPrerenderingAllRoutes && config.reportOrphans !== false
+        ? findOrphanPages(payloads, {
+            siteUrl: siteConfig.url,
+            trailingSlash: siteConfig.trailingSlash,
+            baseURL,
+            urlFilter,
+            excludeRoutes: excludedOrphanRoutes,
+          })
+        : []
 
       nitro.logger.info('Running link inspections...')
       const inspectionCtx = {
@@ -322,9 +459,11 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
         version,
         storage,
         storageFilepath,
-        isPrerenderingAllRoutes: isNuxtGenerate(nuxt) || Boolean(nuxt.options.nitro.prerender?.crawlLinks),
+        isPrerenderingAllRoutes,
         totalRoutes: payloads.length,
         routeFileMap,
+        orphanPages,
+        baseURL,
       } satisfies InspectionContext
       const { allReports, errorCount } = await runInspections(payloads, inspectionCtx).finally(() => prerenderClient?.close())
 
@@ -433,7 +572,10 @@ async function runInspections(
     routeWithIssuesCount,
     errorCount,
     warningCount,
+    context.orphanPages || [],
     nitro,
+    context.routeFileMap,
+    !hasReportsEnabled(config),
   )
 
   return { allReports, errorCount }
@@ -513,7 +655,10 @@ function logSummary(
   routesWithIssues: number,
   errorCount: number,
   warningCount: number,
+  orphanPages: string[],
   nitro: Nitro,
+  routeFileMap: Record<string, string> = {},
+  logOrphanDetails = true,
 ): void {
   // Always show the summary header with check mark or x
   nitro.logger.info(`Nuxt Link Checker Summary`)
@@ -533,6 +678,24 @@ function logSummary(
   }
   else {
     nitro.logger.log(`  ${white('Total warnings:')} 0`)
+  }
+
+  if (orphanPages.length > 0) {
+    nitro.logger.log(`  ${dim('ℹ️ Orphan pages:')} ${orphanPages.length} ${dim('(no inbound internal links)')}`)
+    if (logOrphanDetails) {
+      const maxLogged = 20
+      const shown = orphanPages.slice(0, maxLogged)
+      const remaining = orphanPages.length - shown.length
+      shown.forEach((route, index) => {
+        const isLast = index === shown.length - 1 && remaining === 0
+        const prefix = isLast ? '└─' : '├─'
+        const filePath = routeFileMap[route]
+        nitro.logger.log(gray(`    ${prefix} ${white(route)}${filePath ? ` ${dim(filePath)}` : ''}`))
+      })
+      if (remaining > 0) {
+        nitro.logger.log(gray(`    └─ ... and ${remaining} more`))
+      }
+    }
   }
 }
 

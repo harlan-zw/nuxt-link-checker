@@ -529,6 +529,43 @@ export const htmlTemplate = html`<!DOCTYPE html>
   .issue-text {
     flex: 1;
   }
+
+  .orphan-pages {
+    margin-top: 2rem;
+    padding: 1.5rem;
+    border-radius: var(--border-radius);
+    background-color: var(--color-bg-secondary);
+    box-shadow: var(--box-shadow);
+  }
+
+  .orphan-pages h2 {
+    margin-top: 0;
+    margin-bottom: 0.5rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+
+  .orphan-description {
+    margin-top: 0;
+    margin-bottom: 1rem;
+    color: var(--color-muted);
+    font-size: 0.9375rem;
+  }
+
+  .orphan-list {
+    list-style-type: none;
+    padding-left: 0;
+    margin: 0;
+  }
+
+  .orphan-list li {
+    padding: 0.375rem 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .orphan-list li:last-child {
+    border-bottom: none;
+  }
   </style>
 </head>
 <body>

@@ -128,6 +128,12 @@ export interface ModuleOptions {
    */
   excludePages: (string | RegExp)[]
   /**
+   * Report prerendered pages with no inbound internal links during full prerender builds.
+   *
+   * @default true
+   */
+  reportOrphans: boolean
+  /**
    * Display debug information.
    *
    * @default false
@@ -173,6 +179,7 @@ export default defineNuxtModule<ModuleOptions>({
       strictNuxtContentPaths: false,
       fetchRemoteUrls: false,
       runOnBuild: true,
+      reportOrphans: true,
       debug: false,
       showLiveInspections: false,
       enabled: true,
