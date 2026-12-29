@@ -1,6 +1,6 @@
 import type { $Fetch } from 'ofetch'
 import { $fetch } from 'ofetch'
-import { isHttpOrProtocolRelativeLink, isNonFetchableLink, isRedirectStatus, prefixAppBase, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './inspections/util.ts'
+import { foldWwwHost, isHttpOrProtocolRelativeLink, isNonFetchableLink, isRedirectStatus, prefixAppBase, resolveDocumentRelativeLink, resolveOwnSiteLink, stripAppBase } from './inspections/util.ts'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -11,7 +11,7 @@ export interface LinkRedirect { status: number, location: string }
 export interface LinkResponse { status: number, statusText: string, headers: Record<string, any>, redirect?: LinkRedirect }
 
 const prerenderResponses: Record<string, MaybePromise<LinkResponse>> = {}
-const fetchedResponses: Record<string, { key: string, response: MaybePromise<LinkResponse> }> = {}
+const fetchedResponses: Record<string, { key: string, baseURL?: string, response: MaybePromise<LinkResponse> }> = {}
 
 const MockSuccessResponse = Promise.resolve({ status: 200, statusText: 'OK', headers: {} })
 const MAX_REDIRECT_HOPS = 20
@@ -108,7 +108,7 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
     followExternalRedirects,
     siteUrl,
   })
-  fetchedResponses[fetchKey] = { key: debugKey, response }
+  fetchedResponses[fetchKey] = { key: debugKey, baseURL, response }
   return response
 }
 
@@ -122,8 +122,16 @@ export async function getResolvedLinkResponses(appBaseURL?: string): Promise<Rec
   for (const link in prerenderResponses) {
     data[prefixAppBase(link, appBaseURL)] = await prerenderResponses[link]!
   }
-  for (const { key, response } of Object.values(fetchedResponses)) {
-    data[key] = await response
+  const entries = Object.values(fetchedResponses)
+  const keyCounts = new Map<string, number>()
+  for (const entry of entries) {
+    keyCounts.set(entry.key, (keyCounts.get(entry.key) || 0) + 1)
+  }
+  for (const entry of entries) {
+    const debugKey = (keyCounts.get(entry.key) || 0) > 1 && entry.baseURL
+      ? `${entry.baseURL.replace(/\/$/, '')}${entry.key.startsWith('/') ? '' : '/'}${entry.key}`
+      : entry.key
+    data[debugKey] = await entry.response
   }
   return data
 }
@@ -185,10 +193,23 @@ function normalizeRedirectVisitKey(path: string, baseURL?: string): string {
   const baseOrigin = getRedirectBaseOrigin(baseURL)
   try {
     const resolved = new URL(safeEncodeURI(path), baseOrigin)
-    return `${resolved.pathname}${resolved.search}`
+    return `${resolved.origin}${resolved.pathname}${resolved.search}`
   }
   catch {
     return path
+  }
+}
+
+function isLiveSiteProbe(baseURL?: string, siteUrl?: string): boolean {
+  if (!baseURL || !siteUrl)
+    return false
+  try {
+    const base = new URL(baseURL)
+    const site = new URL(siteUrl)
+    return foldWwwHost(base.host) === foldWwwHost(site.host)
+  }
+  catch {
+    return false
   }
 }
 
@@ -213,11 +234,24 @@ function resolveSafeLocalRedirectTarget(
   catch {
     return null
   }
-  const preserveOrigin = !baseURL && currentUrl.origin !== REDIRECT_BASE_ORIGIN
+  const canFollowOwnSiteOrigin = isLiveSiteProbe(baseURL, siteUrl) || (!baseURL && currentUrl.origin !== REDIRECT_BASE_ORIGIN)
   if (isHttpOrProtocolRelativeLink(trimmed)) {
     const ownSitePath = resolveOwnSiteLink(trimmed, siteUrl)
-    if (ownSitePath !== null)
-      return preserveOrigin ? `${currentUrl.origin}${ownSitePath}` : ownSitePath
+    if (ownSitePath !== null) {
+      if (canFollowOwnSiteOrigin) {
+        try {
+          const parsed = new URL(trimmed.startsWith('//') ? `${currentUrl.protocol}${trimmed}` : trimmed)
+          return `${parsed.origin}${parsed.pathname}${parsed.search}`
+        }
+        catch {
+          return null
+        }
+      }
+      // Local in-process or localhost probes cannot verify a same-path host/scheme canonical redirect; stop cleanly
+      if (ownSitePath === `${currentUrl.pathname}${currentUrl.search}`)
+        return null
+      return ownSitePath
+    }
     if (baseURL) {
       try {
         const base = new URL(baseURL)
@@ -237,7 +271,8 @@ function resolveSafeLocalRedirectTarget(
     const resolved = new URL(trimmed, currentUrl)
     if (resolved.origin !== currentUrl.origin)
       return null
-    return preserveOrigin
+    // Preserve origin once a live probe hops onto a canonical host (e.g. www.) that differs from baseURL
+    return resolved.origin !== baseOrigin
       ? `${resolved.origin}${resolved.pathname}${resolved.search}`
       : `${resolved.pathname}${resolved.search}`
   }
@@ -252,9 +287,13 @@ export async function crawlFetch(
 ): Promise<LinkResponse & { time: number }> {
   const timeout = options.timeout || 5000
   const start = Date.now()
+  const deadline = start + timeout
   const request = async (target: string, method: 'HEAD' | 'GET', redirect: RequestRedirect): Promise<LinkResponse> => {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0)
+      return { status: 408, statusText: 'Request Timeout', headers: {} }
     const timeoutController = new AbortController()
-    const abortRequestTimeout = setTimeout(() => timeoutController.abort(), timeout)
+    const abortRequestTimeout = setTimeout(() => timeoutController.abort(), remaining)
     return await (options.fetch || $fetch).raw(safeEncodeURI(target), {
       baseURL: options.baseURL,
       method,

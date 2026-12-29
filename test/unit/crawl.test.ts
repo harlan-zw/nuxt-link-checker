@@ -464,6 +464,99 @@ describe('getLinkResponse on own-site absolute links', () => {
 
     expect(liveRes?.status).toBe(404)
     expect(localRes?.status).toBe(200)
+
+    const resolved = await getResolvedLinkResponses()
+    expect(resolved['https://mysite.com/live-vs-local-about']?.status).toBe(404)
+    expect(resolved['/live-vs-local-about']?.status).toBe(200)
+  })
+
+  it('follows canonical own-site redirects on live probes without false loop detection and shares one deadline', async () => {
+    const requested: string[] = []
+    const spyFetch = Object.assign(async () => ({}), {
+      raw: async (url: string, opts: { baseURL?: string, signal?: AbortSignal }) => {
+        const fullUrl = url.startsWith('http') ? url : `${opts.baseURL || ''}${url}`
+        requested.push(fullUrl)
+        if (fullUrl === 'https://mysite.com/canonical-about')
+          return { status: 301, statusText: 'Moved Permanently', headers: { location: 'https://www.mysite.com/canonical-about' } }
+        if (fullUrl === 'https://www.mysite.com/canonical-about')
+          return { status: 200, statusText: 'OK', headers: {} }
+        if (fullUrl === 'https://mysite.com/canon-loop')
+          return { status: 301, statusText: 'Moved Permanently', headers: { location: 'https://www.mysite.com/canon-loop' } }
+        if (fullUrl === 'https://www.mysite.com/canon-loop')
+          return { status: 301, statusText: 'Moved Permanently', headers: { location: 'https://mysite.com/canon-loop' } }
+        if (fullUrl === '/local-canon')
+          return { status: 301, statusText: 'Moved Permanently', headers: { location: 'https://www.mysite.com/local-canon' } }
+        if (fullUrl === '/slow-1' || fullUrl === '/slow-2' || fullUrl === '/slow-3') {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, 45)
+            opts.signal?.addEventListener('abort', () => {
+              clearTimeout(timer)
+              const err = new Error('aborted')
+              err.name = 'AbortError'
+              reject(err)
+            }, { once: true })
+          })
+          if (fullUrl === '/slow-1')
+            return { status: 302, statusText: 'Found', headers: { location: '/slow-2' } }
+          if (fullUrl === '/slow-2')
+            return { status: 302, statusText: 'Found', headers: { location: '/slow-3' } }
+          return { status: 200, statusText: 'OK', headers: {} }
+        }
+        return { status: 404, statusText: 'Not Found', headers: {} }
+      },
+    }) as any
+
+    const canonical = await getLinkResponse({
+      link: '/canonical-about',
+      baseURL: 'https://mysite.com',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(canonical).toMatchObject({
+      status: 200,
+      redirect: { status: 301, location: 'https://www.mysite.com/canonical-about' },
+    })
+    expect(requested.slice(0, 2)).toEqual([
+      'https://mysite.com/canonical-about',
+      'https://www.mysite.com/canonical-about',
+    ])
+
+    const crossHostLoop = await getLinkResponse({
+      link: '/canon-loop',
+      baseURL: 'https://mysite.com',
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(crossHostLoop).toMatchObject({
+      status: 0,
+      statusText: 'Redirect loop',
+      redirect: { status: 301, location: 'https://www.mysite.com/canon-loop' },
+    })
+
+    const localCanon = await getLinkResponse({
+      link: 'https://mysite.com/local-canon',
+      baseURL: undefined,
+      siteUrl: 'https://mysite.com',
+      fetchRemoteUrls: false,
+      fetch: spyFetch,
+      isInStorage: () => false,
+    })
+    expect(localCanon).toMatchObject({
+      status: 301,
+      redirect: { status: 301, location: 'https://www.mysite.com/local-canon' },
+    })
+
+    const slowChain = await crawlFetch('/slow-1', {
+      timeout: 80,
+      fetch: spyFetch,
+      followExternalRedirects: false,
+      siteUrl: 'https://mysite.com',
+    })
+    expect(slowChain.status).toBe(408)
   })
 
   it('stops multi-hop own-site redirect chains before external hops and detects local redirect loops', async () => {
