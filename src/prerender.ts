@@ -5,7 +5,6 @@ import type { ExtractedPayload, InspectionContext, PathReport } from './build/re
 import type { ModuleOptions } from './module'
 import type { LinkResponse } from './runtime/shared/crawl'
 import type { LinkInspectionResult } from './runtime/types'
-import { existsSync } from 'node:fs'
 import { extendRouteRules, getNitroVersion, useNuxt, useRuntimeConfig } from '@nuxt/kit'
 import { colors } from 'consola/utils'
 import Fuse from 'fuse.js'
@@ -13,7 +12,8 @@ import { useSiteConfig } from 'nuxt-site-config/kit'
 import { isNuxtGenerate } from 'nuxtseo-shared/kit'
 import { createPrerenderFetch } from 'nuxtseo-shared/prerender'
 import { resolve } from 'pathe'
-import { withBase, withoutLeadingSlash } from 'ufo'
+import { createRouter, toRouteMatcher } from 'radix3'
+import { withBase } from 'ufo'
 import { ELEMENT_NODE, parse, walkSync } from 'ultrahtml'
 import { createStorage } from 'unstorage'
 import fsDriver from 'unstorage/drivers/fs'
@@ -21,7 +21,7 @@ import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
-import { isRedirectStatus } from './runtime/shared/inspections/util.ts'
+import { isRedirectStatus, prefixAppBase, resolveOwnSiteLink, stripAppBase } from './runtime/shared/inspections/util.ts'
 import { createPublicAssetLookup, createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
@@ -129,7 +129,7 @@ export async function resolvePrerenderRedirect(
 
     visited.add(visitKey)
     currentPath = resolved.fetchPath
-    current = await options.fetch(safeDecodeURI(currentPath))
+    current = await options.fetch(currentPath)
   }
 
   return {
@@ -307,7 +307,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       }
 
       const { storage, storageFilepath } = createReportStorage(config, nuxt, nitro)
-      const pageSearcher = createPageSearcher(payloads)
+      const pageSearcher = createPageSearcher(payloads, nitro.options.baseURL)
 
       nitro.logger.info('Running link inspections...')
       const inspectionCtx = {
@@ -335,8 +335,11 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       await generateReports(reportsWithContent as PathReport[], inspectionCtx)
 
       if (config.debug) {
-        // write the link responses
-        await storage.setItem('debug-link-responses.json', JSON.stringify(await getResolvedLinkResponses()))
+        // write debug probe data to private build storage instead of public published report output
+        const debugStorage = config.report?.publish && !config.report?.storage
+          ? createStorage({ driver: fsDriver({ base: nitro.options.output.dir }) })
+          : storage
+        await debugStorage.setItem('debug-link-responses.json', JSON.stringify(await getResolvedLinkResponses(nitro.options.baseURL)))
       }
 
       if (errorCount > 0 && config.failOnError) {
@@ -366,9 +369,9 @@ function createReportStorage(config: ModuleOptions, nuxt: Nuxt, nitro: Nitro): {
   return { storage, storageFilepath }
 }
 
-function createPageSearcher(payloads: [route: string, payload: ExtractedPayload][]): Fuse<{ link: string, title?: string }> {
+function createPageSearcher(payloads: [route: string, payload: ExtractedPayload][], appBaseURL?: string): Fuse<{ link: string, title?: string }> {
   const links = payloads?.map(([route, payload]) => ({
-    link: route,
+    link: prefixAppBase(route, appBaseURL),
     title: payload.title,
   })).flat()
 
@@ -376,6 +379,24 @@ function createPageSearcher(payloads: [route: string, payload: ExtractedPayload]
     keys: ['link', 'title'],
     threshold: 0.5,
   })
+}
+
+function createPrerenderSkippedLookup(routeRules: Record<string, { prerender?: boolean }> = {}): (path: string) => boolean {
+  const router = createRouter<{ prerender?: boolean }>()
+  for (const [pattern, rule] of Object.entries(routeRules)) {
+    if (rule && typeof rule.prerender === 'boolean')
+      router.insert(pattern, { prerender: rule.prerender })
+  }
+  const matcher = toRouteMatcher(router)
+  return (path: string) => {
+    const pathname = path.split('?')[0]!
+    let prerender: boolean | undefined
+    for (const rule of matcher.matchAll(pathname)) {
+      if (typeof rule.prerender === 'boolean')
+        prerender = rule.prerender
+    }
+    return prerender === false
+  }
 }
 
 /**
@@ -449,9 +470,18 @@ async function processRouteLinks(
 ): Promise<Partial<LinkInspectionResult>[]> {
   const { urlFilter, config, nuxt, siteConfig, pageSearcher } = context
   const publicDir = resolve(nuxt.options.rootDir, nuxt.options.dir.public)
-  const isPublicDirectoryIndex = createPublicDirectoryIndexLookup(publicDir)
-  // Nitro also serves the public directories of layers and the directories a module or the user adds
-  const isPublicAsset = createPublicAssetLookup(context.nitro.options.publicAssets)
+  const appBaseURL = context.nitro.options.baseURL
+  const rawIsPublicDirectoryIndex = createPublicDirectoryIndexLookup(publicDir)
+  const isPublicDirectoryIndex = (path: string): boolean => {
+    const appPath = stripAppBase(path, appBaseURL)
+    return appPath !== null && rawIsPublicDirectoryIndex(appPath)
+  }
+  // Nitro serves public/ plus layer and module publicAssets; keep every probe root-contained
+  const isPublicAsset = createPublicAssetLookup([
+    { dir: publicDir, baseURL: '/' },
+    ...context.nitro.options.publicAssets,
+  ])
+  const isPrerenderSkipped = createPrerenderSkippedLookup(context.nitro.options.routeRules as Record<string, { prerender?: boolean }>)
 
   // Process links in parallel but with controlled concurrency
   const links = payload.links || []
@@ -466,6 +496,18 @@ async function processRouteLinks(
         return
       }
 
+      // For own-site absolute links (which Nitro's crawler skips), probe the local Nitro prerender app
+      // (`baseURL: undefined`) unless the route is marked `prerender: false`, so builds never hit live production.
+      // Unprerendered relative links keep the existing `baseURL: siteConfig.url` behavior (e.g. live-only routes).
+      let useLocalPrerenderApp = false
+      if (link && context.fetch) {
+        const ownSiteTarget = resolveOwnSiteLink(link.split('#')[0]!, siteConfig.url)
+        if (ownSiteTarget !== null) {
+          const candidateAppPath = stripAppBase(ownSiteTarget, appBaseURL)
+          useLocalPrerenderApp = candidateAppPath !== null && !isPrerenderSkipped(candidateAppPath)
+        }
+      }
+
       // an anchor without an href has nothing to fetch; the rules still run so no-missing-href can report it
       const response = !link
         ? null
@@ -473,19 +515,20 @@ async function processRouteLinks(
             link,
             fromPath: route,
             trailingSlash: siteConfig.trailingSlash,
-            baseURL: siteConfig.url,
+            baseURL: useLocalPrerenderApp ? undefined : siteConfig.url,
+            appBaseURL,
+            siteUrl: siteConfig.url,
             fetch: context.fetch,
             timeout: config.fetchTimeout,
             fetchRemoteUrls: config.fetchRemoteUrls,
-            isInStorage(path) {
-              return existsSync(resolve(publicDir, withoutLeadingSlash(path))) || isPublicAsset(path)
-            },
+            isInStorage: isPublicAsset,
           })
 
       const report = inspect({
         ids: linkMap[route]!.ids,
         role,
-        fromPath: route,
+        fromPath: prefixAppBase(route, appBaseURL),
+        appBaseURL,
         pageSearch: pageSearcher,
         siteConfig,
         link,

@@ -1,8 +1,109 @@
 import type { Rule } from '../../types'
 import { fixSlashes } from 'nuxt-site-config/urls'
-import { hasProtocol } from 'ufo'
+import { hasProtocol, withoutTrailingSlash } from 'ufo'
 
 const FILE_EXTENSION_RE = /\.([0-9a-z]+)$/i
+const HTTP_SCHEME_RE = /^https?:/i
+const DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
+const URL_NORMALIZE_ORIGIN = 'http://link-checker.invalid'
+
+/** Fold a leading `www.` and lowercase a host so `www.example.com` matches `example.com`. */
+export function foldWwwHost(host: string | false | undefined | null): string {
+  return (host || '').toLowerCase().replace(/^www\./, '')
+}
+
+/** Whether a link uses an HTTP(S) scheme or protocol-relative prefix (`//`). */
+export function isHttpOrProtocolRelativeLink(link: string): boolean {
+  const trimmed = link.trim()
+  return HTTP_SCHEME_RE.test(trimmed) || trimmed.startsWith('//')
+}
+
+/** Parse an HTTP(S) or protocol-relative URL using WHATWG URL semantics, or return `null`. */
+export function parseHttpUrl(input: string): URL | null {
+  const trimmed = input.trim()
+  if (HTTP_SCHEME_RE.test(trimmed)) {
+    try {
+      return new URL(trimmed)
+    }
+    catch {
+      return null
+    }
+  }
+  if (trimmed.startsWith('//') && !trimmed.startsWith('///')) {
+    try {
+      return new URL(`https:${trimmed}`)
+    }
+    catch {
+      return null
+    }
+  }
+  return null
+}
+
+/**
+ * If `link` is an HTTP(S) or protocol-relative URL targeting `siteUrl`'s host (ignoring a leading `www.`),
+ * return its normalized internal `pathname + search`. Otherwise return `null`.
+ */
+export function resolveOwnSiteLink(link: string, siteUrl?: string): string | null {
+  if (!siteUrl)
+    return null
+  const normalizedSiteUrl = siteUrl.trim()
+  if (!normalizedSiteUrl || (normalizedSiteUrl.startsWith('/') && !normalizedSiteUrl.startsWith('//')))
+    return null
+  const siteParsed = parseHttpUrl(isHttpOrProtocolRelativeLink(normalizedSiteUrl) ? normalizedSiteUrl : `https://${normalizedSiteUrl}`)
+  const siteHost = foldWwwHost(siteParsed?.host)
+  if (!siteHost)
+    return null
+  const linkParsed = parseHttpUrl(link)
+  const linkHost = foldWwwHost(linkParsed?.host)
+  if (!linkHost || linkHost !== siteHost)
+    return null
+  return `${linkParsed!.pathname || '/'}${linkParsed!.search}`
+}
+
+/**
+ * Prefix an app-relative route key with `appBaseURL` to get its public URL path,
+ * even when `appRoute` already starts with the same prefix (e.g. `/docs/chapter` under `/docs/` -> `/docs/docs/chapter`).
+ */
+export function prefixAppBase(appRoute: string, appBaseURL?: string): string {
+  if (!appBaseURL || appBaseURL === '/')
+    return appRoute
+  const normalizedBase = withoutTrailingSlash(appBaseURL)
+  if (!normalizedBase || normalizedBase === '/')
+    return appRoute
+  return appRoute === '/' ? `${normalizedBase}/` : `${normalizedBase}${appRoute}`
+}
+
+/** Normalize root-relative dot segments (including `%2e` / `%2e%2e`) with WHATWG URL semantics. */
+export function normalizeRootPathname(rawPathname: string): string {
+  if (!rawPathname.startsWith('/') || rawPathname.startsWith('//') || !DOT_SEGMENT_RE.test(rawPathname))
+    return rawPathname
+  try {
+    return new URL(rawPathname, URL_NORMALIZE_ORIGIN).pathname
+  }
+  catch {
+    return rawPathname
+  }
+}
+
+/**
+ * Map a public site-relative path (optionally with a query string) to an app-relative route key
+ * under `appBaseURL`. Returns `null` when `appBaseURL` is non-root and `path` lies outside it.
+ */
+export function stripAppBase(path: string, appBaseURL?: string): string | null {
+  const queryStart = path.indexOf('?')
+  const rawPathname = queryStart === -1 ? path : path.slice(0, queryStart)
+  const search = queryStart === -1 ? '' : path.slice(queryStart)
+  const pathname = normalizeRootPathname(rawPathname)
+  if (!appBaseURL || appBaseURL === '/')
+    return `${pathname}${search}`
+  const normalizedBase = withoutTrailingSlash(appBaseURL)
+  if (!normalizedBase || normalizedBase === '/')
+    return `${pathname}${search}`
+  if (pathname !== normalizedBase && !pathname.startsWith(`${normalizedBase}/`))
+    return null
+  return `${pathname.slice(normalizedBase.length) || '/'}${search}`
+}
 
 export function hasConfiguredFileExtension(path: string, fileExtensions: unknown): boolean {
   if (!Array.isArray(fileExtensions))

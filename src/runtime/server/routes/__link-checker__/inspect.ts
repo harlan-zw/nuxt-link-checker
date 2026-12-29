@@ -4,11 +4,11 @@ import { fixSlashes } from 'nuxt-site-config/urls'
 import { createError, defineEventHandler, readBody, serverFetch, useRuntimeConfig } from 'nuxt/server'
 import { createFetch } from 'ofetch'
 import { resolve } from 'pathe'
-import { hasProtocol, parseURL, withoutBase } from 'ufo'
+import { hasProtocol, parseURL } from 'ufo'
 // @ts-expect-error untyped
 import sourceFiles from '#nuxt-link-checker/source-files.mjs'
 import { getSiteConfig } from '#site-config/server/composables/getSiteConfig'
-import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, resolveSourceFilePaths } from '../../../shared'
+import { createPublicDirectoryIndexLookup, generateFileLinkDiff, generateFileLinkPreviews, getLinkResponse, hasConfiguredFileExtension, inspect, isLinkToPublicDirectoryIndex, lruFsCache, prefixAppBase, resolveSourceFilePaths, stripAppBase } from '../../../shared'
 
 interface InspectTask {
   link: string
@@ -99,22 +99,39 @@ function parseInspectRequestBody(body: unknown): InspectRequestBody {
 export default defineEventHandler(async (e) => {
   const appBaseURL = useRuntimeConfig().app.baseURL
   const localFetch = createFetch({
-    fetch: (input, init) => typeof input === 'string' && input.startsWith('/')
-      ? serverFetch(e, withoutBase(input, appBaseURL), init)
-      : globalThis.fetch(input, init),
+    fetch: (input, init) => {
+      if (typeof input === 'string' && input.startsWith('/')) {
+        const appPath = stripAppBase(input, appBaseURL)
+        if (appPath === null)
+          return Promise.resolve(new Response(null, { status: 404, statusText: 'Not Found' }))
+        return serverFetch(e, appPath, init)
+      }
+      return globalThis.fetch(input, init)
+    },
   })
   const { tasks, ids, path } = parseInspectRequestBody(await readBody(e))
   const runtimeConfig = useRuntimeConfig().public['nuxt-link-checker'] || {} as any
+  const appFromPath = fixSlashes(false, path ?? '/')
+  const rawIsPublicDirectoryIndex = createPublicDirectoryIndexLookup(runtimeConfig.publicDir)
   const partialCtx = {
     ids,
-    fromPath: fixSlashes(false, path ?? '/'),
+    // public page URL (including appBaseURL) so no-baseless fixes and same-page hash checks match the crawler
+    fromPath: prefixAppBase(appFromPath, appBaseURL),
+    appBaseURL,
     siteConfig: getSiteConfig(e),
-    isPublicDirectoryIndex: createPublicDirectoryIndexLookup(runtimeConfig.publicDir),
+    isPublicDirectoryIndex: (p: string) => {
+      const appPath = stripAppBase(p, appBaseURL)
+      return appPath !== null && rawIsPublicDirectoryIndex(appPath)
+    },
   } as const
   // allow editing files to trigger a cache clear
   lruFsCache.clear()
   const links: { link: string, title: string, file?: string }[] = await (await serverFetch(e, '/__link-checker__/links')).json()
-  const pageSearch = new Fuse<{ link: string, title?: string }>(mergeOnKey(links, 'link'), {
+  const pageSearchLinks = mergeOnKey(links, 'link').map(entry => ({
+    ...entry,
+    link: entry.link ? prefixAppBase(entry.link, appBaseURL) : entry.link,
+  }))
+  const pageSearch = new Fuse<{ link: string, title?: string }>(pageSearchLinks, {
     keys: ['link', 'title'],
     threshold: 0.5,
   })
@@ -129,12 +146,14 @@ export default defineEventHandler(async (e) => {
         timeout: runtimeConfig.fetchTimeout,
         fetchRemoteUrls: runtimeConfig.fetchRemoteUrls,
         fetch: localFetch,
-        // the same page path the rules get, so the fetch and the no-baseless fix agree
-        fromPath: partialCtx.fromPath,
+        appBaseURL,
+        siteUrl: partialCtx.siteConfig.url,
+        // getLinkResponse prefixes fromPath with appBaseURL so the fetch and the no-baseless fix resolve against the same public page URL
+        fromPath: appFromPath,
         trailingSlash: partialCtx.siteConfig.trailingSlash,
         // the dev server fetch does not return public directory indexes, so look on disk as the build scan does
         isInStorage(path) {
-          return isLinkToPublicDirectoryIndex(path, partialCtx.isPublicDirectoryIndex)
+          return isLinkToPublicDirectoryIndex(path, rawIsPublicDirectoryIndex)
         },
       })
       const result = inspect({
