@@ -410,21 +410,22 @@ describe('getLinkResponse on own-site absolute links', () => {
     expect(resolved['/outside-search?q=a%26b']?.status).toBe(200)
   })
 
-  it('does not follow external redirect hops from own-site links when fetchRemoteUrls is false', async () => {
+  it.each([false, undefined])('does not follow external redirect hops from own-site links when fetchRemoteUrls is %s', async (fetchRemoteUrls) => {
     const redirectCalls: { url: string, redirect?: string }[] = []
     const spyFetch = Object.assign(async () => ({}), {
       raw: async (url: string, opts: { redirect?: string }) => {
         redirectCalls.push({ url, redirect: opts.redirect })
         if (opts.redirect === 'follow')
-          throw new Error('should not follow external redirect when fetchRemoteUrls is false')
+          throw new Error('should not follow external redirect when fetchRemoteUrls is disabled')
         return { status: 302, statusText: 'Found', headers: { location: 'https://external.example/landing' } }
       },
     }) as any
 
+    const path = fetchRemoteUrls === false ? '/redirect-external-false' : '/redirect-external-undefined'
     const res = await getLinkResponse({
-      link: 'https://mysite.com/redirect-external',
+      link: `https://mysite.com${path}`,
       siteUrl: 'https://mysite.com',
-      fetchRemoteUrls: false,
+      fetchRemoteUrls,
       fetch: spyFetch,
       isInStorage: () => false,
     })
@@ -432,6 +433,6 @@ describe('getLinkResponse on own-site absolute links', () => {
       status: 302,
       redirect: { status: 302, location: 'https://external.example/landing' },
     })
-    expect(redirectCalls).toEqual([{ url: '/redirect-external', redirect: 'manual' }])
+    expect(redirectCalls).toEqual([{ url: path, redirect: 'manual' }])
   })
 })

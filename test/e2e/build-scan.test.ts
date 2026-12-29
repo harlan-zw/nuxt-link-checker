@@ -82,4 +82,26 @@ describe('build scan', () => {
 
     expect(handled).toBe(true)
   })
+
+  it('checks own-site absolute links locally against the prerender app instead of hitting live site.url', async () => {
+    const ownSiteRootDir = resolve('../fixtures/prerender-own-site')
+    const nuxt = await loadNuxt({
+      rootDir: ownSiteRootDir,
+    })
+    await buildNuxt(nuxt)
+
+    const report = JSON.parse(await readFile(resolve(ownSiteRootDir, '.output/link-checker-report.json'), 'utf8'))
+    const ownSiteReports = report.find((page: any) => page.route === '/')?.reports ?? []
+
+    // /about was NOT prerendered (crawlLinks: false), so local Nitro app check must find it as 200 (only absolute-site-urls warning)
+    const validLink = ownSiteReports.find((r: any) => r.link === 'https://example.invalid/about')
+    expect(validLink?.error ?? []).toEqual([])
+    expect(validLink?.warning?.map((w: any) => w.name)).toContain('absolute-site-urls')
+
+    // /missing-own-site must report HTTP 404 from local Nitro app, NOT status 0 / ENOTFOUND from hitting example.invalid over the network
+    const missingLink = ownSiteReports.find((r: any) => r.link === 'https://example.invalid/missing-own-site')
+    expect(missingLink?.error?.map((e: any) => e.message)).toEqual([
+      expect.stringContaining('status code 404'),
+    ])
+  })
 })

@@ -111,4 +111,29 @@ describe('development inspection beneath an app base URL', async () => {
       expect.objectContaining({ link: '/site/about', passes: true, error: [] }),
     ])
   })
+
+  it('suggests base-prefixed pageSearch fixes for broken links under a non-root app base URL', async () => {
+    const origin = url('/')
+    const response = await fetch(new URL('/site/__link-checker__/inspect', origin), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        path: '/',
+        ids: [],
+        tasks: [{ link: '/site/abot', textContent: 'About typo', paths: [] }],
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual([
+      expect.objectContaining({
+        link: '/site/abot',
+        fix: '/site/about',
+        error: expect.arrayContaining([expect.objectContaining({
+          name: 'no-error-response',
+          fix: '/site/about',
+        })]),
+      }),
+    ])
+  })
 })

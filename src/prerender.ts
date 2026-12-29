@@ -12,6 +12,7 @@ import { useSiteConfig } from 'nuxt-site-config/kit'
 import { isNuxtGenerate } from 'nuxtseo-shared/kit'
 import { createPrerenderFetch } from 'nuxtseo-shared/prerender'
 import { resolve } from 'pathe'
+import { createRouter, toRouteMatcher } from 'radix3'
 import { withBase } from 'ufo'
 import { ELEMENT_NODE, parse, walkSync } from 'ultrahtml'
 import { createStorage } from 'unstorage'
@@ -20,7 +21,7 @@ import { generateReports } from './build/report.ts'
 import { runParallel, truncateString } from './build/util.ts'
 import { crawlFetch, getLinkResponse, getResolvedLinkResponses, safeDecodeURI, setLinkResponse, UNREACHABLE_STATUS } from './runtime/shared/crawl.ts'
 import { inspect } from './runtime/shared/inspect.ts'
-import { isRedirectStatus, prefixAppBase, stripAppBase } from './runtime/shared/inspections/util.ts'
+import { isRedirectStatus, prefixAppBase, resolveOwnSiteLink, stripAppBase } from './runtime/shared/inspections/util.ts'
 import { createPublicAssetLookup, createPublicDirectoryIndexLookup } from './runtime/shared/public-dir.ts'
 import { createFilter } from './runtime/shared/sharedUtils.ts'
 
@@ -306,7 +307,7 @@ export function prerender(config: ModuleOptions, version?: string, routeFileMap:
       }
 
       const { storage, storageFilepath } = createReportStorage(config, nuxt, nitro)
-      const pageSearcher = createPageSearcher(payloads)
+      const pageSearcher = createPageSearcher(payloads, nitro.options.baseURL)
 
       nitro.logger.info('Running link inspections...')
       const inspectionCtx = {
@@ -365,9 +366,9 @@ function createReportStorage(config: ModuleOptions, nuxt: Nuxt, nitro: Nitro): {
   return { storage, storageFilepath }
 }
 
-function createPageSearcher(payloads: [route: string, payload: ExtractedPayload][]): Fuse<{ link: string, title?: string }> {
+function createPageSearcher(payloads: [route: string, payload: ExtractedPayload][], appBaseURL?: string): Fuse<{ link: string, title?: string }> {
   const links = payloads?.map(([route, payload]) => ({
-    link: route,
+    link: prefixAppBase(route, appBaseURL),
     title: payload.title,
   })).flat()
 
@@ -375,6 +376,24 @@ function createPageSearcher(payloads: [route: string, payload: ExtractedPayload]
     keys: ['link', 'title'],
     threshold: 0.5,
   })
+}
+
+function createPrerenderSkippedLookup(routeRules: Record<string, { prerender?: boolean }> = {}): (path: string) => boolean {
+  const router = createRouter<{ prerender?: boolean }>()
+  for (const [pattern, rule] of Object.entries(routeRules)) {
+    if (rule && typeof rule.prerender === 'boolean')
+      router.insert(pattern, { prerender: rule.prerender })
+  }
+  const matcher = toRouteMatcher(router)
+  return (path: string) => {
+    const pathname = path.split('?')[0]!
+    let prerender: boolean | undefined
+    for (const rule of matcher.matchAll(pathname)) {
+      if (typeof rule.prerender === 'boolean')
+        prerender = rule.prerender
+    }
+    return prerender === false
+  }
 }
 
 /**
@@ -459,6 +478,7 @@ async function processRouteLinks(
     { dir: publicDir, baseURL: '/' },
     ...context.nitro.options.publicAssets,
   ])
+  const isPrerenderSkipped = createPrerenderSkippedLookup(context.nitro.options.routeRules as Record<string, { prerender?: boolean }>)
 
   // Process links in parallel but with controlled concurrency
   const links = payload.links || []
@@ -473,6 +493,18 @@ async function processRouteLinks(
         return
       }
 
+      // For own-site absolute links (which Nitro's crawler skips), probe the local Nitro prerender app
+      // (`baseURL: undefined`) unless the route is marked `prerender: false`, so builds never hit live production.
+      // Unprerendered relative links keep the existing `baseURL: siteConfig.url` behavior (e.g. live-only routes).
+      let useLocalPrerenderApp = false
+      if (link && context.fetch) {
+        const ownSiteTarget = resolveOwnSiteLink(link.split('#')[0]!, siteConfig.url)
+        if (ownSiteTarget !== null) {
+          const candidateAppPath = stripAppBase(ownSiteTarget, appBaseURL)
+          useLocalPrerenderApp = candidateAppPath !== null && !isPrerenderSkipped(candidateAppPath)
+        }
+      }
+
       // an anchor without an href has nothing to fetch; the rules still run so no-missing-href can report it
       const response = !link
         ? null
@@ -480,7 +512,7 @@ async function processRouteLinks(
             link,
             fromPath: route,
             trailingSlash: siteConfig.trailingSlash,
-            baseURL: siteConfig.url,
+            baseURL: useLocalPrerenderApp ? undefined : siteConfig.url,
             appBaseURL,
             siteUrl: siteConfig.url,
             fetch: context.fetch,

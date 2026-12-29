@@ -127,7 +127,11 @@ export default defineEventHandler(async (e) => {
   // allow editing files to trigger a cache clear
   lruFsCache.clear()
   const links: { link: string, title: string, file?: string }[] = await (await serverFetch(e, '/__link-checker__/links')).json()
-  const pageSearch = new Fuse<{ link: string, title?: string }>(mergeOnKey(links, 'link'), {
+  const pageSearchLinks = mergeOnKey(links, 'link').map(entry => ({
+    ...entry,
+    link: entry.link ? prefixAppBase(entry.link, appBaseURL) : entry.link,
+  }))
+  const pageSearch = new Fuse<{ link: string, title?: string }>(pageSearchLinks, {
     keys: ['link', 'title'],
     threshold: 0.5,
   })

@@ -89,23 +89,15 @@ export async function getLinkResponse({ link, fromPath, trailingSlash, timeout, 
       fetchedResponses[fetchKey] = Promise.resolve({ status: 200, statusText: 'OK', headers: { 'X-Nuxt-Prerendered': true } })
       return fetchedResponses[fetchKey]!
     }
-    fetchedResponses[fetchKey] = crawlFetch(publicPath, {
-      timeout,
-      baseURL,
-      fetch,
-      followExternalRedirects: fetchRemoteUrls,
-      siteUrl,
-    })
+  }
+  else if (fetchKey in fetchedResponses) {
     return fetchedResponses[fetchKey]!
   }
-  // internal path outside appBaseURL: never collide with app route keys in prerenderResponses or public storage
-  if (fetchKey in fetchedResponses)
-    return fetchedResponses[fetchKey]!
   fetchedResponses[fetchKey] = crawlFetch(publicPath, {
     timeout,
     baseURL,
     fetch,
-    followExternalRedirects: fetchRemoteUrls,
+    followExternalRedirects: Boolean(fetchRemoteUrls),
     siteUrl,
   })
   return fetchedResponses[fetchKey]!
